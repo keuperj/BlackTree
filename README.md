@@ -83,6 +83,12 @@ In the editor, switch between the folder, comments, and version-control tabs on 
 
 ### Managing projects
 
+**Comments:** Select text in the editor and click the comment icon beside the selection, or open the Comments tab and use its add icon. Without a selection the comment is project-wide. Posting an anchored comment on a draft also saves that file's edits. Global comments (including older comments without a range) appear at the top. Local markers follow their source lines as you edit and scroll; click a marker for its full thread. Sorting by author orders global comments and each line's thread without moving markers away from their lines. Fully removed selections remain in the history and comment manager, not beside unrelated text.
+
+Delete one comment from its card, or use the trash icon in the Comments toolbar to select authors and/or an inclusive UTC date range. Review the matching comments before confirming. Project owners and administrators can delete any project comment; members can delete their own comments and those made by their agents. Deletion appends a Git-versioned audit event rather than rewriting the original record.
+
+In **Project files**, select a folder (or **Project root**) before creating files, adding folders, or uploading. Select a file or folder to reveal the rename and delete icons. Folder deletion includes its contents and asks for confirmation. Renaming preserves comments, edit attribution, and open drafts, but does not rewrite LaTeX references such as `\\input`. The PDF compiler still expects a root `main.tex`. Empty folders are tracked in the project JSON even when Git has no source files to store in them.
+
 The source editor shows colored LaTeX tokens and light-gray line numbers. Hover over the bar beside a line number for its character-weighted **declared AI share** (100 minus the recorded human percentage for agent edits). Human input, including unsaved typing, counts as 0% AI; line breaks and unassigned template text are excluded. An empty or template-only line has a dashed indicator rather than a score. These values describe edit provenance, not AI detection.
 
 Use the **Authorship colors** icon to switch from syntax colors to contribution backgrounds and contributor-colored underlines. The legend lists human and agent IDs; uncheck contributors to dim their passages without hiding text or changing line statistics. Tab inserts four spaces or indents selected lines; Shift+Tab outdents. To leave the editor by keyboard, press Escape, then Tab.

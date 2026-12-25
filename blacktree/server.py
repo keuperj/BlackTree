@@ -171,9 +171,30 @@ def operation(name, d, who):
         return p
     if name == 'edit_file':
         return ws.edit(p, d, who)
+    if name == 'tree':
+        return ws.tree(p,d,who)
     if name == 'comment':
-        require(d['file'] in p['files'], 'Unknown file')
-        ws.persist(p, dict(action='comment', actor=who, file=d['file'], text=label(d['text'],4000), revision=p['files'][d['file']]['revision']))
+        event=dict(action='comment',actor=who,text=label(d['text'],4000))
+        if 'file' in d:
+            require(d['file'] in p['files'],'Unknown file')
+            doc=p['files'][d['file']];event.update(file=d['file'],revision=doc['revision'])
+        if 'anchor' in d:
+            require('file' in event and d.get('revision')==doc['revision'],'File changed; refresh before anchoring a comment',409)
+            anchor=d['anchor'];require(isinstance(anchor,dict),'Invalid selection')
+            start,end=anchor.get('start'),anchor.get('end')
+            require(type(start) is int and type(end) is int and 0<=start<end<=len(doc['text']),'Invalid selection')
+            event['anchor']=dict(start=start,end=end)
+        ws.persist(p,event)
+        return {'ok':True}
+    if name=='delete_comments':
+        require(who['kind']=='human','Browser account required',403)
+        require(d.get('version')==len(p['events']),'Comments or document changed. Refresh and review the selection again.',409)
+        ids=d.get('ids');require(isinstance(ids,list) and ids and all(type(i) is int and 0<=i<len(p['events']) for i in ids),'Select comments to delete')
+        removed={i for e in p['events'] if e['action']=='delete comments' for i in e['ids']}
+        for i in set(ids):
+            e=p['events'][i];require(e['action']=='comment' and i not in removed,'Comment no longer available',409)
+            a=e['actor'];require(manager(p,who['id']) or who['id']==(a.get('owner') if a['kind']=='agent' else a.get('id')),'Cannot delete another contributor’s comments',403)
+        ws.persist(p,dict(action='delete comments',actor=who,ids=sorted(set(ids))))
         return {'ok':True}
     raise Problem(404, 'Unknown operation')
 
@@ -324,9 +345,12 @@ tools = {name:dict(name=name,description=desc,inputSchema=schema(props)) for nam
     ('list_projects','List shared projects.',{}),
     ('read_project','Read files, revisions, provenance spans and chronological events.',dict(project=S)),
     ('compile_project','Compile the saved main.tex and return a PDF resource.',dict(project=S)),
-    ('comment','Add a file comment.',dict(project=S,file=S,text=S)),
+    ('comment','Add a global comment, or supply file, revision and a Unicode code-point anchor for a selected passage.',dict(project=S,text=S)),
     ('edit_file','Apply sequential Unicode code-point replacements. Revision 0 creates a file. Declare human input; free generation requires zero.',dict(project=S,file=S,revision=I,ops=dict(type='array',items=schema(dict(start=I,end=I,text=S))),mode=dict(enum=['polish','guided','free']),human_percent=dict(type='integer',minimum=0,maximum=100)))
 ]}
+
+
+tools['comment']['inputSchema']['properties'].update(file=S,revision=I,anchor=schema(dict(start=I,end=I)))
 
 
 @app.post('/mcp')

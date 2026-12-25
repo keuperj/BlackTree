@@ -19,12 +19,12 @@ async function compilePreview(){
 }
 async function loadHistory(){const request=++historyRequest;const id=p.id;const r=await api('git',{project:id});if(request===historyRequest&&p.id===id)$('log').textContent=r.log;}
 function selectSide(id){for(const b of $('sideTabs').children){const active=b.id===id;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;show(b.getAttribute('aria-controls'),active);}}
-for(const b of $('sideTabs').children)bind(b.id,async()=>{selectSide(b.id);if(b.id==='historyTab')await loadHistory();});
+for(const b of $('sideTabs').children)bind(b.id,async()=>{selectSide(b.id);if(b.id==='commentsTab')renderComments();if(b.id==='historyTab')await loadHistory();});
 bind('uploadPick',()=>$('upload').click());
 bind('git',loadHistory);bind('compile',compilePreview);
 function renderFileControls(){
   function fileButton(f){const b=button(f,()=>select(f));decorate(b,f.endsWith('.bib')?'bib':'file',f);b.classList.add('file-label');return b;}
-  $('files').replaceChildren(...Object.keys(p.files).sort().map(fileButton));
+  renderTree();
   $('tabs').replaceChildren(...tabs.map((f,i)=>{const b=fileButton(f),active=f===file;b.id='docTab'+i;b.setAttribute('role','tab');b.setAttribute('aria-controls','documentPanel');b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;if(active)$('documentPanel').setAttribute('aria-labelledby',b.id);return b;}));
 }
 for(const group of [$('sideTabs'),$('tabs')]){

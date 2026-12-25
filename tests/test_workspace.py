@@ -143,6 +143,50 @@ def test_verified_usernames(client,monkeypatch):
     assert 'bad/name' not in lookups and 'forbidden' not in lookups
 
 
+def test_comments_scopes_and_deletion(client):
+    def post(endpoint,**d):return client.post('/api/'+endpoint,json=d)
+    pid=post('create',name='Review').json()['id']; f='main.tex'
+    doc=s.ws.load(pid)['files'][f];r=doc['revision']
+    assert post('comment',project=pid,text='Global').is_success
+    assert post('comment',project=pid,file=f,text='Local',revision=r,anchor=dict(start=0,end=3)).is_success
+    assert post('comment',project=pid,file=f,text='Bad',revision=r,anchor=dict(start=0,end=9999)).status_code==400
+    assert post('comment',project=pid,file=f,text='Stale',revision=r+1,anchor=dict(start=0,end=1)).status_code==409
+    events=s.ws.load(pid)['events'];gid,lid=len(events)-2,len(events)-1
+    assert 'file' not in events[gid] and events[lid]['anchor']=={'start':0,'end':3}
+    post('user',id='71');post('member',project=pid,id='71');s.sessions['member']=(time.time()+60,'71');client.cookies.set('__Host-session','member')
+    assert post('comment',project=pid,text='Mine').is_success
+    n=len(s.ws.load(pid)['events']);mine=n-1
+    assert post('delete_comments',project=pid,version=n,ids=[mine,lid]).status_code==403
+    assert post('delete_comments',project=pid,version=n,ids=[mine]).is_success
+    client.cookies.set('__Host-session','session')
+    assert post('delete_comments',project=pid,version=n,ids=[gid,lid]).status_code==409
+    assert post('delete_comments',project=pid,version=n+1,ids=[gid,lid]).is_success
+    assert s.ws.load(pid)['events'][-1]['ids']==[gid,lid]
+
+
+def test_project_tree(client):
+    pid=client.post('/api/create',json={'name':'Tree'}).json()['id']
+    def tree(action,path,**extra):
+        return client.post('/api/tree',json={'project':pid,'version':len(s.ws.load(pid)['events']),'action':action,'path':path,**extra})
+    assert tree('create folder','../bad').status_code==400
+    assert tree('create folder','main.tex/nested').status_code==409
+    assert tree('create folder','chapters/empty').is_success
+    assert tree('create folder','chapters').status_code==409
+    def add(f):return client.post('/api/edit_file',json=dict(project=pid,file=f,revision=0,ops=[dict(start=0,end=0,text='Example')]))
+    assert add('chapters/one.tex').is_success and add('chapters/two.tex').is_success
+    assert tree('rename','chapters/one.tex',name='two.tex').status_code==409
+    assert tree('rename','chapters/one.tex',name='../one.tex').status_code==400
+    before=s.ws.load(pid); copy=s.ws.clone(before,'Copy',{'kind':'human','name':'Writer','id':'42'})
+    assert 'chapters/empty' in s.ws.load(copy)['folders']
+    p=tree('rename','chapters',name='sections').json();assert p['files']['sections/one.tex']==before['files']['chapters/one.tex']
+    assert 'sections/empty' in p['folders'] and p['events'][:-1]==before['events']
+    assert tree('delete','sections',version=len(before['events'])).status_code==409
+    assert tree('rename','sections/one.tex',name='first.tex').is_success
+    assert tree('delete','sections/first.tex').is_success
+    after=tree('delete','sections').json();assert set(after['files'])=={'main.tex'} and not after['folders']
+    assert not (s.ws.repo(pid)/'source/sections').exists() and not s.ws.git(pid,'status','--porcelain')
+
+
 def test_login_host_and_state(client, monkeypatch):
     monkeypatch.setattr(s,'origin','https://localhost:8443')
     monkeypatch.setattr(s,'flows',{})

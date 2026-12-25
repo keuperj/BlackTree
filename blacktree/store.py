@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import uuid
@@ -38,9 +39,25 @@ def label(value, limit=120):
     return value.strip()
 
 
-def filename(value):
-    require(isinstance(value, str) and len(value) < 201 and all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', p) for p in value.split('/')) and value.endswith(('.tex', '.bib', '.txt', '.sty', '.cls')), 'Use a relative LaTeX/text file path')
+def treepath(value):
+    require(isinstance(value,str) and len(value)<201 and all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', part) for part in value.split('/')), 'Use relative paths with letters, digits, dots, underscores or hyphens')
     return value
+
+
+def filename(value):
+    require(treepath(value).endswith(('.tex','.bib','.txt','.sty','.cls')), 'Use a relative LaTeX/text file path')
+    return value
+
+
+def parents(path):
+    parts=path.split('/')
+    return {'/'.join(parts[:i]) for i in range(1,len(parts))}
+
+
+def folders(p):
+    result=set(p.get('folders',[]))
+    for path in [*result,*p['files']]: result.update(parents(path))
+    return result
 
 
 def splice(doc, ops, tag):
@@ -118,8 +135,39 @@ class Workspace:
             stage.repo(pid).rename(self.repo(pid))
         return pid
 
+    def tree(self,p,d,actor):
+        require(d['version']==len(p['events']), 'Project changed; refresh the tree before continuing',409)
+        op=d['action']; path=treepath(d['path']); dirs=folders(p); files=p['files']; root=self.repo(p['id'])/'source'
+        isdir=path in dirs
+        def below(f): return f==path or f.startswith(path+'/')
+        event=dict(action=op,file=path,actor=actor)
+        if op=='create folder':
+            require(path not in dirs and not ({path}|parents(path)) & files.keys(),'Name already in use',409)
+            (root/path).mkdir(exist_ok=True,parents=True);dirs.update({path}|parents(path))
+        else:
+            require(isdir or path in files,'Entry not found',404)
+            subtree=[f for f in files if below(f)]
+            if op=='rename':
+                name=treepath(d['name']);require('/' not in name,'Enter a name, not a path')
+                dest=path.rpartition('/')[0];dest=treepath((dest+'/' if dest else '')+name)
+                if not isdir: filename(dest)
+                require(dest not in dirs and dest not in files,'Name already in use',409)
+                def rename(f):return treepath(dest+f[len(path):]) if below(f) else f
+                dirs={rename(f) for f in dirs};updated={rename(f):v for f,v in files.items()}
+                if (root/path).exists(): (root/path).rename(root/dest)
+                p['files']=updated;event['destination']=dest
+            elif op=='delete':
+                if isdir:
+                    if (root/path).exists(): shutil.rmtree(root/path)
+                else: (root/path).unlink()
+                dirs={f for f in dirs if not below(f)}
+                for f in subtree: del files[f]
+            else: raise Problem(400,'Unknown tree action')
+        p['folders']=sorted(dirs);self.persist(p,event);return p
+
     def edit(self, p, data, actor):
         f = filename(data['file'])
+        require(f not in folders(p) and not parents(f) & p['files'].keys(),'File conflicts with an existing tree entry',409)
         doc = p['files'].get(f, dict(text='', spans=[], revision=0))
         require(type(data['revision']) is int and data['revision'] == doc['revision'], 'File changed; read the latest revision and rebase your edits.', 409)
         kind = actor['kind']

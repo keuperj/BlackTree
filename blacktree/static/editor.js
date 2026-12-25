@@ -49,7 +49,7 @@ function paintEditor(){
     row.title=`Line ${i+1}: ${pct===null?'no attributed text':pct+'% declared AI'}`;row.setAttribute('aria-label',row.title);meter.className='ai-meter';meter.classList.toggle('no-data',pct===null);fill.style.width=(pct??0)+'%';meter.append(fill);row.append(meter,document.createTextNode(String(i+1)));rows.append(row);
     paint.append('\n');offset=end+1;
   }
-  $('paint').replaceChildren(paint);$('gutterRows').replaceChildren(rows);if(authorship)legendFor(actors);sizePaint();
+  $('paint').replaceChildren(paint);$('gutterRows').replaceChildren(rows);if(authorship)legendFor(actors);sizePaint();refreshCommentPositions();
 }
 bind('colorMode',()=>{authorship=!authorship;paintEditor();});
 ed.addEventListener('blur',()=>{escapeTab=false;});
