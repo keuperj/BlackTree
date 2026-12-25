@@ -83,6 +83,10 @@ In the editor, switch between the folder, comments, and version-control tabs on 
 
 ### Managing projects
 
+The source editor shows colored LaTeX tokens and light-gray line numbers. Hover over the bar beside a line number for its character-weighted **declared AI share** (100 minus the recorded human percentage for agent edits). Human input, including unsaved typing, counts as 0% AI; line breaks and unassigned template text are excluded. An empty or template-only line has a dashed indicator rather than a score. These values describe edit provenance, not AI detection.
+
+Use the **Authorship colors** icon to switch from syntax colors to contribution backgrounds and contributor-colored underlines. The legend lists human and agent IDs; uncheck contributors to dim their passages without hiding text or changing line statistics. Tab inserts four spaces or indents selected lines; Shift+Tab outdents. To leave the editor by keyboard, press Escape, then Tab.
+
 The scrollable dashboard lists accessible projects, their original owners and the time of the last document edit. Use each row’s folder to open it, people icon to inspect membership, and key icon to issue or revoke project-specific agent credentials. Owners and the workspace administrator may add/remove invited users and manage all keys for that project. Other members manage only their own keys. Removing a project member also revokes their keys for it.
 
 The overlapping-squares icon clones the project under a new name. The copy keeps the saved source, file revisions, provenance, comments and Git history. You own the independent copy; members, agent keys and Git remotes are not carried over.

@@ -62,3 +62,18 @@ dialog{color:#000;background:#fff;border:2px solid;max-width:min(36rem,94vw);wid
 #dialogTitle{overflow-wrap:anywhere}#closeDialog{justify-self:end}
 dialog form.inline-action{grid-template-columns:minmax(0,1fr) auto;align-items:end;max-width:none}
 dialog .inline-action input{height:2.6rem;min-width:0}
+
+/* Both text layers have the same metrics. No wrapping means one gutter row
+   per source line, including blank lines, at every pane width. */
+#codeView{display:flex;flex:1;min-height:12rem;overflow:hidden;border:1px solid #ddd}
+#codeView:focus-within{border-color:#444}#codeStack{position:relative;flex:1;min-width:0}
+#paint,#codeStack #editor{position:absolute;inset:0;margin:0;padding:8px;border:0;border-radius:0;font:14px/22px monospace;font-variant-ligatures:none;letter-spacing:0;white-space:pre;overflow-wrap:normal;tab-size:4;direction:ltr;text-align:left}
+#paint{overflow:hidden;pointer-events:none;color:#222}#codeStack #editor{width:100%;height:100%;min-height:0;overflow:auto;background:transparent;color:transparent;caret-color:#111;outline:none}
+#editor::selection{background:rgba(78,128,220,.28);color:transparent}
+#gutter{overflow:hidden;align-self:start;flex:none;background:#fafafa;border-right:1px solid #ddd;color:#aaa;font:12px/22px monospace;user-select:none}#gutterRows{padding:8px 5px}#gutterRows>div{height:22px;display:flex;gap:.45em;align-items:center;justify-content:space-between}
+.ai-meter{display:block;width:17px;height:5px;border-radius:2px;background:#ddd;overflow:hidden}.ai-meter i{display:block;height:100%;background:#944212}.ai-meter.no-data{background:none;border:1px dashed #bbb}
+.tex-command{color:#5d3299}.tex-comment{color:#42724b}.tex-symbol{color:#126077}.tex-number{color:#984819}.tex-math{color:#aa2461}
+#colorLegend{max-height:28%;overflow:auto;padding:.45rem 0;font-size:.83rem}#heatKey span{display:inline-block;padding:0 .25em}#actorChoices{display:flex;flex-wrap:wrap;gap:.35rem .7rem}#actorChoices label{display:inline-flex;align-items:center;gap:.25rem;overflow-wrap:anywhere}#actorChoices input{width:auto}#actorChoices .swatch{width:.65em;height:.65em;border-radius:50%;flex:none}
+.auth-run{border-bottom:2px solid}.heat0{background:#edf5f2}.heat1{background:#fff1cf}.heat2{background:#ffdfaa}.heat3{background:#ffc395}.heat4{background:#ffabab}.template-run{border-bottom-style:dotted}.unselected-author{color:#888}#colorMode[aria-pressed=true]{background:#000;color:white}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(forced-colors:active){#paint{display:none}#codeStack #editor{color:CanvasText;caret-color:CanvasText}#editor::selection{color:HighlightText;background:Highlight}}
