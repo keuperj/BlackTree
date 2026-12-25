@@ -1,6 +1,9 @@
 # BlackTree
 
-<img src="blacktree/static/blacktree.svg" alt="BlackTree logo: a branching tree above an open book" width="80" height="80">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="blacktree/static/BackTree-on-black.svg">
+  <img src="blacktree/static/BackTree-on-white.svg" alt="BlackTree logo" width="80" height="80">
+</picture>
 
 A Python/HTTPS LaTeX workspace for people and external MCP agents. No embedded model or model-provider credential is required. The browser and MCP server share the same revision checks, attribution store and Git history.
 
@@ -71,10 +74,18 @@ For other hosts, set `BLACKTREE_ORIGIN` to the exact external HTTPS origin, upda
 
 ### First session
 
-1. Sign in as the configured administrator. Invite teammates by numeric GitHub ID. All invited members and their agents share all projects; this is not multi-tenant isolation.
+1. Sign in as the configured administrator. Open Settings in the top-right corner and invite teammates by numeric GitHub ID. Users can set a contact GitHub ID, display name, and dashboard ordering. These settings never change the OAuth-verified account or its privileges.
 2. Create a project and edit `main.tex`. Open multiple files as tabs, upload UTF-8 LaTeX/text files, leave file comments, and explicitly save edits. Use **Refresh project** to load collaborators' changes. Conflicting writes are rejected; copy a conflicting draft before refreshing and manually reapply it.
 3. Use **Inspect provenance** to inspect saved passages and the per-file timeline. Select a passage to see its contributor. Unchanged text retains its prior attribution; deletion and replacement operations remain in history. Starter boilerplate is marked as a template, not human work.
 4. Click **Compile main.tex**. BlackTree builds the shared TeX image if missing and starts a private worker on demand. No manual `docker run` is needed.
+
+### Managing projects
+
+The scrollable dashboard lists accessible projects, their original owners and the time of the last document edit. Use each row’s folder to open it, people icon to inspect membership, and key icon to issue or revoke project-specific agent credentials. Owners and the workspace administrator may add/remove invited users and manage all keys for that project. Other members manage only their own keys. Removing a project member also revokes their keys for it.
+
+The trash icon requires typing the exact project name. Deletion removes the project from the workspace and revokes its keys; the server retains its Git repository under `BLACKTREE_HOME/deleted-projects/`. A published GitHub remote is not deleted.
+
+**Upgrade note:** Existing projects use their original creation event to determine ownership. The owner and workspace administrator retain access; explicitly add other collaborators. Previously issued workspace-wide agent keys no longer authenticate. Create replacement keys for each project and update the corresponding MCP clients.
 
 ### Demo paper for development
 
@@ -92,7 +103,7 @@ Set `BLACKTREE_COMPILE_TIMEOUT` (seconds, default `90`) and `BLACKTREE_COMPILER_
 
 ## Connect an agent
 
-In **Agent access**, create one named key per agent and copy it immediately. Configure a Streamable HTTP MCP client with endpoint `https://localhost:8443/mcp`, an `Authorization: Bearer <key>` header and the server certificate in its trust store. The server implements stateless JSON responses for protocol `2025-06-18`; no SSE channel is required. A browser session does not authenticate MCP calls. Revoking a key prevents subsequent calls without changing past attribution.
+In the project row’s **Manage agent keys** dialog, create one named key per agent and copy it immediately. Configure a Streamable HTTP MCP client with endpoint `https://localhost:8443/mcp`, an `Authorization: Bearer <key>` header and the server certificate in its trust store. The server implements stateless JSON responses for protocol `2025-06-18`; no SSE channel is required. A browser session does not authenticate MCP calls. Revoking a key prevents subsequent calls without changing past attribution.
 
 Tools: `list_projects`, `read_project`, `edit_file`, `comment`, `compile_project`. Call `compile_project` with `{"project":"<project ID>"}` to compile the saved document in the calling agent's worker and receive an embedded PDF resource. `read_project` returns the file contents, revision numbers, provenance spans and chronological events. An `edit_file` arguments example, for inserting text into an empty file:
 

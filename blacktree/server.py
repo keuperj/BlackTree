@@ -58,6 +58,7 @@ async def headers(req, call_next):
 
 
 @app.get('/')
+@app.get('/settings')
 def index():
     return FileResponse(assets/'index.html')
 
@@ -115,7 +116,7 @@ async def callback(req: Request, code: str, state: str):
 def human(req, a):
     exp, uid = sessions.get(req.cookies.get('__Host-session'), (0,None))
     require(exp > time.time() and uid in a['users'], 'Sign in with GitHub', 401)
-    return dict(kind='human', id=uid, name=a['users'][uid])
+    return dict(kind='human', id=uid, name=a.get('profiles',{}).get(uid,{}).get('display_name') or a['users'][uid])
 
 
 async def body(req):
@@ -131,10 +132,41 @@ async def body(req):
     return d
 
 
+def owner(p):
+    return p['events'][0]['actor']
+
+
+def manager(p, uid):
+    return uid in (admin, owner(p)['id'])
+
+
+def allowed(p, who):
+    agent = who['kind']=='agent'
+    uid = who['owner'] if agent else who['id']
+    return (not agent or who.get('project')==p['id']) and (manager(p,uid) or uid in p.get('members',[]))
+
+
+def project(pid, who):
+    p = ws.load(pid)
+    require(allowed(p,who), 'Project not available',404)
+    return p
+
+
+def projects(who):
+    rows=[]
+    for path in ws.root.glob('*/project.json'):
+        p=json.loads(path.read_text())
+        if allowed(p,who):
+            last=next(e['time'] for e in reversed(p['events']) if e['action'] in ('edit','create project'))
+            rows.append(dict(id=p['id'],name=p['name'],owner=owner(p),last_edit=last,
+                             manage=who['kind']=='human' and manager(p,who['id'])))
+    return sorted(rows,key=lambda row:row['last_edit'],reverse=True)
+
+
 def operation(name, d, who):
     if name == 'list_projects':
-        return ws.list()
-    p = ws.load(d['project'])
+        return projects(who)
+    p = project(d['project'],who)
     if name == 'read_project':
         return p
     if name == 'edit_file':
@@ -152,7 +184,7 @@ def browser(req, name, d):
         who = human(req, a)
         uid = who['id']
         if name == 'overview':
-            return dict(user=who, admin=uid==admin, users=a['users'] if uid==admin else {}, projects=ws.list(), keys=[v for v in a['keys'].values() if v['owner']==uid])
+            return dict(user=who, login=a['users'][uid], profile=a.get('profiles',{}).get(uid,{}), admin=uid==admin, users=a['users'] if uid==admin else {}, projects=projects(who), keys=[v for v in a['keys'].values() if v['owner']==uid])
         if name == 'logout':
             sessions.pop(req.cookies['__Host-session'], None)
             audit(a, uid, 'logout', uid)
@@ -167,18 +199,50 @@ def browser(req, name, d):
             else:
                 a['users'].setdefault(target,'Invited')
             audit(a,uid,'remove user' if d.get('remove') else 'invite user',target)
-        elif name == 'new_key':
-            raw = 'bt_'+secrets.token_urlsafe(32)
-            item = dict(id=secrets.token_hex(12), name=label(d['name']), owner=uid)
-            a['keys'][digest(raw)] = item
-            audit(a,uid,'create key',item['id'])
-            return {'token':raw}
-        elif name == 'revoke':
-            a['keys'] = {k:v for k,v in a['keys'].items() if not (v['owner']==uid and v['id']==d['id'])}
-            audit(a,uid,'revoke key',d['id'])
+        elif name == 'settings':
+            github=d['github_id'].strip(); display=d['display_name'].strip(); sort=d['sort']
+            require(not github or re.fullmatch('[1-9][0-9]{0,19}',github),'Enter a numeric GitHub contact ID')
+            require(len(display)<=80 and sort in ('recent','name'),'Invalid profile settings')
+            a.setdefault('profiles',{})[uid]=dict(github_id=github,display_name=display,sort=sort)
+            audit(a,uid,'update profile',uid)
+        elif name in ('access','member','delete_project','new_key','revoke'):
+            p=project(d['project'],who); pid=p['id']; manage=manager(p,uid)
+            if name=='access':
+                return dict(members=[dict(id=k,name=a['users'].get(k,k)) for k in p.get('members',[])],
+                            keys=[v for v in a['keys'].values() if v.get('project')==pid and (manage or v['owner']==uid)])
+            if name=='member':
+                require(manage,'Owner or administrator required',403)
+                target=d['id']; members=p.setdefault('members',[])
+                require(target not in (owner(p)['id'],admin),'Owner and admin access is permanent')
+                if d.get('remove'):
+                    require(target in members,'Not a project member'); members.remove(target)
+                    a['keys']={k:v for k,v in a['keys'].items() if not (v.get('project')==pid and v['owner']==target)}
+                    audit(a,uid,'remove project member and keys',dict(project=pid,user=target))
+                else:
+                    require(target in a['users'],'Ask the administrator to invite that GitHub ID to the workspace first')
+                    require(target not in members,'Already a member'); members.append(target)
+                ws.persist(p,dict(action='remove member' if d.get('remove') else 'add member',actor=who,target=target))
+            elif name=='delete_project':
+                require(manage,'Owner or administrator required',403)
+                require(d.get('confirm')==p['name'],'Type the exact project name to confirm deletion')
+                trash=home/'deleted-projects'; trash.mkdir(exist_ok=True)
+                ws.repo(pid).rename(trash/pid)
+                a['keys']={k:v for k,v in a['keys'].items() if v.get('project')!=pid}
+                audit(a,uid,'delete project',pid)
+            elif name=='new_key':
+                raw='bt_'+secrets.token_urlsafe(32)
+                item=dict(id=secrets.token_hex(12),name=label(d['name']),owner=uid,project=pid)
+                a['keys'][digest(raw)]=item
+                audit(a,uid,'create project key',dict(project=pid,key=item['id']))
+                return {'token':raw}
+            else:
+                token=next((k for k,v in a['keys'].items() if v['id']==d['id'] and v.get('project')==pid and (manage or v['owner']==uid)),None)
+                require(token,'Key not available',404); del a['keys'][token]
+                audit(a,uid,'revoke key',d['id'])
         elif name == 'create':
             return {'id':ws.create(d['name'],who)}
         elif name == 'git':
+            project(d['project'],who)
             return {'log':ws.git(d['project'],'log','-40','--format=%h %as %s')}
         elif name == 'push':
             require(uid == admin, 'Administrator required', 403)
@@ -207,7 +271,7 @@ async def api(name: str, req: Request):
 def preview(pid: str, req: Request):
     with LOCK:
         who = human(req,accounts())
-        files = ws.load(pid)['files']
+        files = project(pid,who)['files']
     return Response(compiler.compile(who,files),media_type='application/pdf')
 
 
@@ -232,7 +296,7 @@ async def mcp(req: Request):
         with LOCK:
             a = accounts(); auth = req.headers.get('authorization','')
             key = a['keys'].get(digest(auth[7:])) if auth.startswith('Bearer ') else None
-            require(key and key['owner'] in a['users'], 'Valid agent bearer key required',401)
+            require(key and key.get('project') and key['owner'] in a['users'], 'Valid project agent key required',401)
             who = dict(kind='agent',**key)
         method, ident = d.get('method'), d.get('id'); envelope = dict(jsonrpc='2.0',id=ident)
         if d.get('jsonrpc')!='2.0' or not isinstance(method,str):
@@ -249,7 +313,7 @@ async def mcp(req: Request):
                 if name == 'compile_project':
                     pid=args['project']
                     with LOCK:
-                        files=ws.load(pid)['files']
+                        files=project(pid,who)['files']
                     pdf=compiler.compile(who,files)
                     result=dict(content=[dict(type='resource',resource=dict(uri=f'blacktree://projects/{pid}/main.pdf',mimeType='application/pdf',blob=base64.b64encode(pdf).decode()))])
                 else:

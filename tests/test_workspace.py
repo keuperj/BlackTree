@@ -25,7 +25,7 @@ def test_collaboration(client):
     def edit(rev,a,b,text):
         return dict(project=pid,file='intro.tex',revision=rev,ops=[dict(start=a,end=b,text=text)])
     api('edit_file',**edit(0,0,0,'α🙂β'))
-    token=api('new_key',name='Polisher')['token']
+    token=api('new_key',project=pid,name='Polisher')['token']
     def rpc(method,params):
         return client.post('/mcp',headers={'Authorization':'Bearer '+token},json=dict(jsonrpc='2.0',id=1,method=method,params=params))
     assert rpc('initialize',{}).json()['result']['capabilities']=={'tools':{}}
@@ -43,7 +43,7 @@ def test_collaboration(client):
     assert 'comment intro.tex' in api('git',project=pid)['log']
     assert not s.ws.git(pid,'status','--porcelain')
     assert token not in (s.home/'accounts.json').read_text()
-    api('revoke',id=events[1]['actor']['id']); assert rpc('tools/list',{}).status_code==401
+    api('revoke',project=pid,id=events[1]['actor']['id']); assert rpc('tools/list',{}).status_code==401
 
 
 def test_permissions(client):
@@ -61,7 +61,7 @@ def test_authenticated_compile_routes(client,monkeypatch):
     monkeypatch.setattr(s.compiler,'compile',compile)
     pid=client.post('/api/create',json={'name':'Compile test'}).json()['id']
     assert client.post('/preview/'+pid).content==b'%PDF-test'
-    token=client.post('/api/new_key',json={'name':'editor'}).json()['token']
+    token=client.post('/api/new_key',json={'project':pid,'name':'editor'}).json()['token']
     agent=client.post('/api/overview',json={}).json()['keys'][0]['id']
     msg=dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name='compile_project',arguments={'project':pid}))
     result=client.post('/mcp',json=msg,headers={'Authorization':'Bearer '+token}).json()['result']
@@ -70,8 +70,37 @@ def test_authenticated_compile_routes(client,monkeypatch):
 
 
 def test_pages(client):
-    for path in ['/','/static/app.js','/static/app.css']:
+    for path in ['/','/settings','/static/app.js','/static/dashboard.js','/static/app.css']:
         assert client.get(path).status_code==200
+
+
+def test_project_dashboard_permissions(client):
+    def post(endpoint,**d): return client.post('/api/'+endpoint,json=d)
+    pid=post('create',name='Shared').json()['id']; other=post('create',name='Private').json()['id']
+    assert post('user',id='71').is_success
+    s.sessions['member']=(time.time()+60,'71')
+    client.cookies.set('__Host-session','member')
+    assert post('overview').json()['projects']==[]
+    assert post('settings',github_id='42',display_name='Editor',sort='name').is_success
+    assert not post('overview').json()['admin']
+    for name in ['read_project','git','new_key','member','edit_file','comment','access','delete_project']:
+        assert post(name,project=pid).status_code==404
+    assert client.post('/preview/'+pid).status_code==404
+    client.cookies.set('__Host-session','session'); assert post('member',project=pid,id='71').is_success
+    client.cookies.set('__Host-session','member'); row,=post('overview').json()['projects']
+    assert row['id']==pid and row['owner']['id']=='42' and row['last_edit'] and not row['manage']
+    assert post('delete_project',project=pid,confirm='Shared').status_code==403
+    token=post('new_key',project=pid,name='Writer').json()['token']
+    def rpc(tool,args):
+        return client.post('/mcp',headers={'Authorization':'Bearer '+token},json=dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name=tool,arguments=args)))
+    assert rpc('read_project',{'project':other}).json()['result']['isError']
+    assert rpc('compile_project',{'project':other}).json()['result']['isError']
+    assert [r['id'] for r in json.loads(rpc('list_projects',{}).json()['result']['content'][0]['text'])]==[pid]
+    client.cookies.set('__Host-session','session'); assert post('member',project=pid,id='71',remove=True).is_success
+    assert rpc('list_projects',{}).status_code==401
+    assert post('delete_project',project=pid,confirm='wrong').status_code==400
+    assert post('delete_project',project=pid,confirm='Shared').is_success
+    assert post('read_project',project=pid).status_code==404 and (s.home/'deleted-projects'/pid/'.git').is_dir()
 
 
 def test_login_host_and_state(client, monkeypatch):
