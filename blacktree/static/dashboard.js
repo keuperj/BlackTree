@@ -1,6 +1,7 @@
 'use strict';
 const paths={home:'M3 10 12 3l9 7 M5 9v12h14V9 M10 21v-7h4v7',settings:'M4 6h16M4 12h16M4 18h16 M8 3v6M16 9v6M10 15v6',login:'M14 3h7v18h-7 M2 12h14m-5-5 5 5-5 5',logout:'M10 3H3v18h7 M9 12h12m-5-5 5 5-5 5',add:'M12 4v16M4 12h16',open:'M3 19V5h7l2 3h8v3 M3 19l3-8h16l-3 8z',members:'M3 21v-2a6 6 0 0 1 12 0v2 M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 5a4 4 0 0 1 0 7m0 3c3 0 5 2 5 5',keys:'M8 14a5 5 0 1 1 4-2l9 0v4h-3v3h-4v-5z',delete:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',close:'M5 5l14 14M19 5 5 19',save:'M3 12l6 6L21 5'};
 paths.clone='M8 8h13v13H8z M16 5V2H2v14h3';
+Object.assign(paths,workspaceIcons);
 function decorate(el,kind,label){
   el.title=label;el.setAttribute('aria-label',label);el.classList.add('icon');
   const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
@@ -51,7 +52,7 @@ function renderSettings(){const settings=overview.profile; $('verified').textCon
   $('contact').value=settings.github_id??overview.user.id;$('display').value=settings.display_name??'';$('sort').value=settings.sort||'recent';
   $('users').replaceChildren();for(const [id,name] of Object.entries(overview.users))row('users',`${name} · ${id}`,id!==overview.user.id&&control('delete',`Remove workspace member ${name}`,async()=>{if(confirm(`Remove ${name} from the workspace and revoke their keys?`)){await api('user',{id,remove:true});await landing();}}));
 }
-async function landing(){if(dirty()&&!confirm('Discard all unsaved edits?'))return;drafts={};const settings=location.pathname==='/settings';show('work',false);show('landing',!settings);show('settingsPage',settings);show('home',settings);
+async function landing(){if(dirty()&&!confirm('Discard all unsaved edits?'))return;drafts={};leaveWorkspace();const settings=location.pathname==='/settings';show('work',false);show('landing',!settings);show('settingsPage',settings);show('home',settings);
   try{overview=await api('overview');}catch(e){if(e.status!==401)throw e;overview=null;}
   show('landingLogin',!overview&&!settings);show('login',!overview);show('logout',!!overview);show('dashboard',!!overview&&!settings);show('settingsGuest',!overview);show('personal',!!overview&&settings);show('admin',!!overview?.admin&&settings);push.hidden=!overview?.admin;
   $('intro').textContent=overview?'Open a project or manage its collaborators and agents.':'Sign in with GitHub to open your workspace.';

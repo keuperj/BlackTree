@@ -18,7 +18,7 @@ small{letter-spacing:.13em;color:#000}
 .cards button{padding:1rem 2rem}
 #status:not(:empty){border-bottom:2px solid #000;background:#fff;padding:.5rem 1rem;margin:0}
 #status:empty{display:none}
-.panes{display:grid;grid-template-columns:minmax(155px,17%) minmax(270px,1.15fr) minmax(210px,1fr);height:calc(100vh - 112px)}
+.panes{display:grid;grid-template-columns:20fr 8px 43fr 8px 37fr;height:calc(100dvh - 68px)}
 aside,article{overflow:auto;border:1px solid #000;background:#fff;padding:.8rem}
 article,.preview{display:flex;flex-direction:column;min-height:0}
 #editor{flex:1;resize:none;min-height:12rem;border:0;background:#fff;padding:1rem;font:14px/1.65 monospace}
@@ -39,10 +39,14 @@ h3{margin:1rem 0 .45rem}
 summary{cursor:pointer}
 #compileState{white-space:pre-wrap}
 .upload{display:inline-block}
-@media(max-width:850px){.panes{grid-template-columns:150px 1fr;height:auto}
-article{min-height:55vh}
-.preview{grid-column:1/-1;min-height:70vh}
-}
+header:has(#projectHeading:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr)}
+header:has(#projectHeading:not([hidden]))>span{display:none}
+#projectHeading{display:flex;justify-content:center;align-items:center;gap:.5rem;min-width:0}#title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1.2rem}
+#documentPanel{display:flex;flex-direction:column;flex:1;min-height:0}.panes>aside,.panes>article{min-width:0}
+.divider{cursor:col-resize;touch-action:none;background:repeating-linear-gradient(to bottom,#fff 0 4px,#000 4px 6px) center/2px 32px no-repeat}.divider:hover,.divider:focus-visible{background-color:#000;outline-offset:-2px}.resizing{user-select:none;cursor:col-resize}.resizing iframe{pointer-events:none}
+.tabstrip{display:flex;align-items:end;gap:2px;border-bottom:2px solid #000;overflow-x:auto}.tabstrip [role=tab]{border-radius:.5rem .5rem 0 0;border-bottom:0}.tabstrip [aria-selected=true],#inspect[aria-pressed=true]{background:#000;color:#fff}
+#tabs{flex-wrap:nowrap;flex-shrink:0}#tabs .file-label,#files .file-label{display:inline-flex;align-items:center;gap:.4rem;width:auto;height:auto;min-height:2.4rem;padding:.3rem .6rem}#files .file-label{display:flex;width:100%;text-align:left}#files .file-label svg,#tabs .file-label svg{flex:none}.tabstrip .file-label{white-space:nowrap}
+@media(max-width:680px){.panes{grid-template-columns:minmax(0,1fr)!important;height:auto}.divider{display:none}#writing{min-height:55vh}.preview{min-height:65vh}header:has(#projectHeading:not([hidden])){grid-template-columns:minmax(0,1fr) auto}#projectHeading{grid-column:1/-1;grid-row:2}.account{grid-column:2;grid-row:1}}
 
 .brand,.landing-brand{display:flex;align-items:center;gap:.6rem}
 .landing-brand{margin-bottom:1rem}

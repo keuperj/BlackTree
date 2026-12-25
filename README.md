@@ -77,7 +77,9 @@ For other hosts, set `BLACKTREE_ORIGIN` to the exact external HTTPS origin, upda
 1. Sign in as the configured administrator. Open Settings in the top-right corner and invite teammates by GitHub username. Users can set a contact GitHub ID, display name, and dashboard ordering. These settings never change the OAuth-verified account or its privileges.
 2. Create a project and edit `main.tex`. Open multiple files as tabs, upload UTF-8 LaTeX/text files, leave file comments, and explicitly save edits. Use **Refresh project** to load collaborators' changes. Conflicting writes are rejected; copy a conflicting draft before refreshing and manually reapply it.
 3. Use **Inspect provenance** to inspect saved passages and the per-file timeline. Select a passage to see its contributor. Unchanged text retains its prior attribution; deletion and replacement operations remain in history. Starter boilerplate is marked as a template, not human work.
-4. Click **Compile main.tex**. BlackTree builds the shared TeX image if missing and starts a private worker on demand. No manual `docker run` is needed.
+4. Opening a project automatically compiles its saved `main.tex`. After editing, save and use the triangle icon in **PDF preview** to compile again. BlackTree builds the shared TeX image if missing and starts a private worker on demand. No manual `docker run` is needed.
+
+In the editor, switch between the folder, comments, and version-control tabs on the left. File tabs show an icon and filename. Drag either divider to resize the three desktop panes, or focus it and use the left/right arrow keys. The browser remembers the widths. On narrow screens the panes stack vertically. The refresh icon beside the project title reloads the project and asks before discarding drafts.
 
 ### Managing projects
 
