@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 from threading import BoundedSemaphore
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import FastAPI, Request
@@ -71,7 +71,10 @@ def remember(cache, key, value, ttl):
 
 
 @app.get('/login')
-async def login():
+async def login(req: Request):
+    # Set the host-only cookie on the host that will receive GitHub's callback.
+    if req.url.hostname != urlsplit(origin).hostname:
+        return RedirectResponse(origin+'/login', status_code=303)
     client = os.getenv('GITHUB_CLIENT_ID')
     require(admin.isdigit() and client and os.getenv('GITHUB_CLIENT_SECRET'), 'Configure GitHub OAuth and BLACKTREE_ADMIN_ID first.', 503)
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
@@ -84,7 +87,9 @@ async def login():
 
 @app.get('/callback')
 async def callback(req: Request, code: str, state: str):
-    require(state == req.cookies.get('__Host-flow'), 'OAuth state mismatch', 403)
+    cookie = req.cookies.get('__Host-flow')
+    require(cookie, f'Login cookie missing or expired. Open {origin} in the same browser, allow site cookies, and start sign-in again.', 403)
+    require(state == cookie, 'OAuth state mismatch. Start a fresh sign-in in one tab; do not reload an old callback.', 403)
     expiry, verifier = flows.pop(state, (0,None))
     require(expiry > time.time(), 'Login expired', 403)
     try:

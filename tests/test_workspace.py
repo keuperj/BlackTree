@@ -1,5 +1,6 @@
 import json
 import time
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -54,3 +55,24 @@ def test_permissions(client):
 def test_pages(client):
     for path in ['/','/static/app.js','/static/app.css']:
         assert client.get(path).status_code==200
+
+
+def test_login_host_and_state(client, monkeypatch):
+    monkeypatch.setattr(s,'origin','https://localhost:8443')
+    monkeypatch.setattr(s,'flows',{})
+    monkeypatch.setenv('GITHUB_CLIENT_ID','test-client')
+    monkeypatch.setenv('GITHUB_CLIENT_SECRET','test-secret')
+    client.headers.pop('origin')
+    alias=client.get('https://127.0.0.1:8443/login',follow_redirects=False)
+    assert alias.status_code==303 and alias.headers['location']==s.origin+'/login'
+    assert 'set-cookie' not in alias.headers and not s.flows
+    login=client.get(alias.headers['location'],follow_redirects=False)
+    params=parse_qs(urlsplit(login.headers['location']).query)
+    state=params['state'][0]
+    assert client.cookies.get('__Host-flow')==state and state in s.flows
+    assert params['redirect_uri']==[s.origin+'/callback']
+    cb=s.origin+'/callback'
+    assert client.get(cb,params={'state':'different','code':'test'}).status_code==403
+    client.cookies.clear()
+    assert 'cookie missing' in client.get(cb,params={'state':state,'code':'test'}).json()['error']
+    assert state in s.flows

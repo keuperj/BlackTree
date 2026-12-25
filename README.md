@@ -28,21 +28,40 @@ Open **`https://localhost:8443`** (HTTPS, not HTTP). A browser warning is expect
 
 ### Enable GitHub sign-in
 
-You can open the landing page without GitHub credentials. To sign in and create projects, register a GitHub OAuth App with these settings:
+You can open the landing page without GitHub credentials. To sign in and create projects, register an OAuth App and connect it to BlackTree.
 
-- **Homepage URL:** `https://localhost:8443`
-- **Authorization callback URL:** `https://localhost:8443/callback`
+#### Register the OAuth App
 
-Stop the server if it is running. In the same terminal, replace the example values below and restart:
+1. Sign in to GitHub and open the [New OAuth App form](https://github.com/settings/applications/new). You can also reach it from your profile picture → **Settings** → **Developer settings** → **OAuth Apps** → **New OAuth App**. Choose **OAuth Apps**, not **GitHub Apps**.
+2. Fill in the form for BlackTree's default local setup:
 
-```sh
-export GITHUB_CLIENT_ID='your-client-id'
-export GITHUB_CLIENT_SECRET='your-client-secret'
-export BLACKTREE_ADMIN_ID='your-numeric-github-user-id'
+   | Field | Value |
+   | --- | --- |
+   | Application name | `BlackTree Local` |
+   | Homepage URL | `https://localhost:8443` |
+   | Application description | Optional; leave blank if you like |
+   | Authorization callback URL | `https://localhost:8443/callback` |
+   | Enable Device Flow | Leave unchecked |
+
+3. Click **Register application**. On the app's settings page, copy the **Client ID**, then click **Generate a new client secret**. Save the secret privately; do not commit it to Git or paste it into chat.
+
+#### Connect BlackTree and sign in
+
+Open `https://api.github.com/users/YOUR-USERNAME` in a browser, replacing `YOUR-USERNAME` with your GitHub login. Copy the number in the `id` field (not `node_id`). This is your **account ID** for `BLACKTREE_ADMIN_ID`. The **Client ID** you copied above identifies the application instead.
+
+Stop the server with **Ctrl+C** if it is running. From the repository root, run these commands in **Bash**, replacing the two example IDs. Paste the client secret at the prompt so it stays out of your shell history:
+
+```bash
+source .venv/bin/activate
+export GITHUB_CLIENT_ID='your-app-client-id'
+export BLACKTREE_ADMIN_ID='your-numeric-account-id'
+read -rsp 'Paste GitHub client secret, then press Enter: ' GITHUB_CLIENT_SECRET
+echo
+export GITHUB_CLIENT_SECRET
 python -m blacktree
 ```
 
-`BLACKTREE_ADMIN_ID` is the administrator's **numeric GitHub account ID**, not their username. There is no shared admin password. If you start the server in a new terminal, set the variables there as well.
+Open **`https://localhost:8443`** and click **Sign in with GitHub**. Use `localhost` consistently rather than switching to `127.0.0.1`, so the browser address matches the registered callback. There is no shared admin password. If you start the server in a new terminal, set the variables there as well.
 
 ### Other hosts and ports
 
