@@ -1,5 +1,7 @@
 # BlackTree
 
+<img src="blacktree/static/blacktree.svg" alt="BlackTree logo: a branching tree above an open book" width="80" height="80">
+
 A Python/HTTPS LaTeX workspace for people and external MCP agents. No embedded model or model-provider credential is required. The browser and MCP server share the same revision checks, attribution store and Git history.
 
 ## Run locally
@@ -73,6 +75,12 @@ For other hosts, set `BLACKTREE_ORIGIN` to the exact external HTTPS origin, upda
 2. Create a project and edit `main.tex`. Open multiple files as tabs, upload UTF-8 LaTeX/text files, leave file comments, and explicitly save edits. Use **Refresh project** to load collaborators' changes. Conflicting writes are rejected; copy a conflicting draft before refreshing and manually reapply it.
 3. Use **Inspect provenance** to inspect saved passages and the per-file timeline. Select a passage to see its contributor. Unchanged text retains its prior attribution; deletion and replacement operations remain in history. Starter boilerplate is marked as a template, not human work.
 4. Click **Compile main.tex**. BlackTree builds the shared TeX image if missing and starts a private worker on demand. No manual `docker run` is needed.
+
+### Demo paper for development
+
+Run `python -m blacktree.demo` from the repository root to create a fresh **Demo paper: How long does a moving average remember a pulse?** in the configured workspace. Refresh the project overview to open it. Each run creates a new copy without changing existing projects or creating accounts or keys.
+
+Compile `main.tex` for the paper, then open `sections/experiment.tex` and select **Inspect provenance**. That file mixes simulated human writing (100% human input), agent polishing (90%), generation from a human outline (55%), and free generation (0%). The comments and timeline preserve the outline and earlier wording. The TikZ figure and BibTeX references live in separate editable files.
 
 ### LaTeX workers
 

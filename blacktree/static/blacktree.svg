@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">BlackTree: branching tree above an open book</title>
+  <rect width="64" height="64" fill="#fff"/>
+  <path d="M32 46V10 M32 26 19 13 M32 35 46 21 M32 40 14 29 M40 27V14" fill="none" stroke="#000" stroke-width="4" stroke-linecap="square"/>
+  <path d="M7 39c10 0 18 2 25 8 7-6 15-8 25-8v8c-10 0-19 3-25 9-6-6-15-9-25-9z" fill="#000"/>
+</svg>

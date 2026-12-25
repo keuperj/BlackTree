@@ -19,7 +19,14 @@ trap 'rm -rf "$dir"' EXIT
 cd "$dir"
 export HOME="$dir" TEXMFVAR="$dir/.tex-cache" openin_any=p openout_any=p
 tar -xf -
-latexmk -norc -pdf -no-shell-escape -interaction=nonstopmode -halt-on-error main.tex >compile.log 2>&1 || { tail -c 3000 compile.log >&2; exit 42; }
+latexmk -norc -pdf -no-shell-escape -interaction=nonstopmode -halt-on-error main.tex >compile.log 2>&1 || {
+    if grep -Fqx 'No pages of output.' main.log && ! grep -q '^!' main.log; then
+        echo 'No pages to preview. Add visible text to the document body in main.tex, save your edits, then compile again.' >&2
+    else
+        tail -c 3000 compile.log >&2
+    fi
+    exit 42
+}
 test -s main.pdf || { echo 'No PDF pages produced' >&2; exit 42; }
 test "$(wc -c <main.pdf)" -le 16777216 || { echo 'PDF exceeds 16 MiB' >&2; exit 42; }
 cat main.pdf

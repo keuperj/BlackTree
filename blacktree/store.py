@@ -99,7 +99,7 @@ class Workspace:
         self.repo(p['id']).mkdir()
         self.git(p['id'], 'init', '-q')
         self.persist(p, dict(action='create project', actor=actor))
-        self.edit(p, dict(file='main.tex', revision=0, ops=[dict(start=0,end=0,text='\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n')]), dict(kind='template', name='Starter template'))
+        self.edit(p, dict(file='main.tex', revision=0, ops=[dict(start=0,end=0,text='\\documentclass{article}\n\\begin{document}\nStart writing here.\n\\end{document}\n')]), dict(kind='template', name='Starter template'))
         return p['id']
 
     def edit(self, p, data, actor):
