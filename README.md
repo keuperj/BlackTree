@@ -72,13 +72,21 @@ For other hosts, set `BLACKTREE_ORIGIN` to the exact external HTTPS origin, upda
 1. Sign in as the configured administrator. Invite teammates by numeric GitHub ID. All invited members and their agents share all projects; this is not multi-tenant isolation.
 2. Create a project and edit `main.tex`. Open multiple files as tabs, upload UTF-8 LaTeX/text files, leave file comments, and explicitly save edits. Use **Refresh project** to load collaborators' changes. Conflicting writes are rejected; copy a conflicting draft before refreshing and manually reapply it.
 3. Use **Inspect provenance** to inspect saved passages and the per-file timeline. Select a passage to see its contributor. Unchanged text retains its prior attribution; deletion and replacement operations remain in history. Starter boilerplate is marked as a template, not human work.
-4. Build the optional isolated PDF compiler with `docker build -f Dockerfile.tex -t blacktree-tex .` (the service account needs Docker access). **Compile main.tex** runs pdfLaTeX twice on a read-only source snapshot with no network or shell escape. There is no host-TeX fallback. Binary assets, BibTeX processing and arbitrary build recipes are not implemented.
+4. Click **Compile main.tex**. BlackTree builds the shared TeX image if missing and starts a private worker on demand. No manual `docker run` is needed.
+
+### LaTeX workers
+
+Start Docker and give the **BlackTree service account** access to its daemon. The first compilation builds `blacktree-tex:workspace-v1` from `Dockerfile.tex`; allow time, disk space and network access for the build. To prewarm the image or rebuild it after changing the Dockerfile, run `docker build -t blacktree-tex:workspace-v1 - < Dockerfile.tex` from the repository root. Worker containers themselves have no network, host mounts or Docker socket.
+
+Each GitHub user and each individual agent key gets a separate non-root worker. Successive jobs reuse that worker but unpack a fresh snapshot of saved files into a temporary directory. The default recipe uses pdfLaTeX through `latexmk` (including bibliography passes), with shell escape and project RC files disabled. The image includes scientific, publishing, graphics, font and language packages plus XeTeX, LuaTeX, BibTeX and Biber. The UI currently targets `main.tex` and text-based project files.
+
+Set `BLACKTREE_COMPILE_TIMEOUT` (seconds, default `90`) and `BLACKTREE_COMPILER_IDLE` (seconds, default `300`) before starting BlackTree. An overdue compile is terminated by removing its worker. Idle workers are removed automatically; a finite container lifetime also protects against abandoned workers after a server crash. At most two jobs run concurrently, one per identity, with up to 16 warm workers per server process. A busy response means retry later. The first image build has a separate one-hour limit.
 
 ## Connect an agent
 
 In **Agent access**, create one named key per agent and copy it immediately. Configure a Streamable HTTP MCP client with endpoint `https://localhost:8443/mcp`, an `Authorization: Bearer <key>` header and the server certificate in its trust store. The server implements stateless JSON responses for protocol `2025-06-18`; no SSE channel is required. A browser session does not authenticate MCP calls. Revoking a key prevents subsequent calls without changing past attribution.
 
-Tools: `list_projects`, `read_project`, `edit_file`, `comment`. `read_project` returns the file contents, revision numbers, provenance spans and chronological events. An `edit_file` arguments example, for inserting text into an empty file:
+Tools: `list_projects`, `read_project`, `edit_file`, `comment`, `compile_project`. Call `compile_project` with `{"project":"<project ID>"}` to compile the saved document in the calling agent's worker and receive an embedded PDF resource. `read_project` returns the file contents, revision numbers, provenance spans and chronological events. An `edit_file` arguments example, for inserting text into an empty file:
 
 ```json
 {"project":"<project ID>","file":"intro.tex","revision":0,"ops":[{"start":0,"end":0,"text":"We compare two approaches."}],"mode":"guided","human_percent":65}

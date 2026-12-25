@@ -5,10 +5,8 @@ import os
 import re
 import secrets
 import subprocess
-import tempfile
 import time
 from pathlib import Path
-from threading import BoundedSemaphore
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -17,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from .compiler import Compiler
 from .store import LOCK, Problem, Workspace, label, require, stamp, write
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -27,7 +26,7 @@ ws = Workspace(home/'projects')
 origin = os.getenv('BLACKTREE_ORIGIN', 'https://localhost:8443').rstrip('/')
 admin = os.getenv('BLACKTREE_ADMIN_ID', '')
 sessions, flows = {}, {}
-slots = BoundedSemaphore(2)
+compiler = Compiler()
 
 
 def accounts():
@@ -204,34 +203,12 @@ async def api(name: str, req: Request):
         raise Problem(400,'Missing or invalid argument')
 
 
-def compile_pdf(files):
-    require(slots.acquire(blocking=False), 'Compiler busy', 429)
-    try:
-        with tempfile.TemporaryDirectory() as temp:
-            os.chmod(temp, 0o755)
-            for f, doc in files.items():
-                path = Path(temp)/f
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(doc['text']); path.chmod(0o644)
-                for parent in path.parents:
-                    if parent == Path(temp): break
-                    parent.chmod(0o755)
-            cmd = ['docker','run','--rm','--pull=never','--network=none','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges','--user=65534:65534','--memory=384m','--cpus=1','--pids-limit=64','--ulimit','cpu=20','--tmpfs','/tmp:rw,noexec,nosuid,size=32m,mode=1777','-v',temp+':/src:ro','-w','/src','--entrypoint','sh','blacktree-tex','-c','export HOME=/tmp; pdflatex -no-shell-escape -halt-on-error -interaction=batchmode -output-directory=/tmp main.tex >/dev/null && pdflatex -no-shell-escape -halt-on-error -interaction=batchmode -output-directory=/tmp main.tex >/dev/null && cat /tmp/main.pdf || { tail -c 2000 /tmp/main.log >&2; exit 1; }']
-            proc = subprocess.run(cmd, capture_output=True, timeout=50)
-            require(proc.returncode==0, proc.stderr[-2500:].decode(errors='replace') or 'Compile failed',422)
-            return Response(proc.stdout, media_type='application/pdf')
-    except (OSError,subprocess.TimeoutExpired):
-        raise Problem(503,'Isolated compiler unavailable or timed out')
-    finally:
-        slots.release()
-
-
 @app.post('/preview/{pid}')
 def preview(pid: str, req: Request):
     with LOCK:
-        human(req,accounts())
+        who = human(req,accounts())
         files = ws.load(pid)['files']
-    return compile_pdf(files)
+    return Response(compiler.compile(who,files),media_type='application/pdf')
 
 
 def schema(props):
@@ -242,6 +219,7 @@ S, I = {'type':'string'}, {'type':'integer'}
 tools = {name:dict(name=name,description=desc,inputSchema=schema(props)) for name,desc,props in [
     ('list_projects','List shared projects.',{}),
     ('read_project','Read files, revisions, provenance spans and chronological events.',dict(project=S)),
+    ('compile_project','Compile the saved main.tex and return a PDF resource.',dict(project=S)),
     ('comment','Add a file comment.',dict(project=S,file=S,text=S)),
     ('edit_file','Apply sequential Unicode code-point replacements. Revision 0 creates a file. Declare human input; free generation requires zero.',dict(project=S,file=S,revision=I,ops=dict(type='array',items=schema(dict(start=I,end=I,text=S))),mode=dict(enum=['polish','guided','free']),human_percent=dict(type='integer',minimum=0,maximum=100)))
 ]}
@@ -256,21 +234,30 @@ async def mcp(req: Request):
             key = a['keys'].get(digest(auth[7:])) if auth.startswith('Bearer ') else None
             require(key and key['owner'] in a['users'], 'Valid agent bearer key required',401)
             who = dict(kind='agent',**key)
-            method, ident = d.get('method'), d.get('id'); envelope = dict(jsonrpc='2.0',id=ident)
-            if d.get('jsonrpc')!='2.0' or not isinstance(method,str):
-                return dict(**envelope,error=dict(code=-32600,message='Invalid request'))
-            if 'id' not in d: return Response(status_code=202)
-            if method == 'initialize':
-                result = dict(protocolVersion='2025-06-18',capabilities={'tools':{}},serverInfo=dict(name='blacktree',version='0.1.0'))
-            elif method == 'ping': result = {}
-            elif method == 'tools/list': result = dict(tools=list(tools.values()))
-            elif method == 'tools/call':
-                try:
-                    params=d['params']; name=params['name']; require(name in tools,'Unknown tool')
-                    out=operation(name,params.get('arguments',{}),who)
+        method, ident = d.get('method'), d.get('id'); envelope = dict(jsonrpc='2.0',id=ident)
+        if d.get('jsonrpc')!='2.0' or not isinstance(method,str):
+            return dict(**envelope,error=dict(code=-32600,message='Invalid request'))
+        if 'id' not in d: return Response(status_code=202)
+        if method == 'initialize':
+            result = dict(protocolVersion='2025-06-18',capabilities={'tools':{}},serverInfo=dict(name='blacktree',version='0.1.0'))
+        elif method == 'ping': result = {}
+        elif method == 'tools/list': result = dict(tools=list(tools.values()))
+        elif method == 'tools/call':
+            try:
+                params=d['params']; name=params['name']; require(name in tools,'Unknown tool')
+                args=params.get('arguments',{})
+                if name == 'compile_project':
+                    pid=args['project']
+                    with LOCK:
+                        files=ws.load(pid)['files']
+                    pdf=compiler.compile(who,files)
+                    result=dict(content=[dict(type='resource',resource=dict(uri=f'blacktree://projects/{pid}/main.pdf',mimeType='application/pdf',blob=base64.b64encode(pdf).decode()))])
+                else:
+                    with LOCK:
+                        out=operation(name,args,who)
                     result=dict(content=[dict(type='text',text=json.dumps(out,ensure_ascii=False))])
-                except (Problem,KeyError,TypeError,ValueError) as exc:
-                    result=dict(isError=True,content=[dict(type='text',text=str(exc))])
-            else: return dict(**envelope,error=dict(code=-32601,message='Unknown method'))
-            return dict(**envelope,result=result)
+            except (Problem,KeyError,TypeError,ValueError) as exc:
+                result=dict(isError=True,content=[dict(type='text',text=str(exc))])
+        else: return dict(**envelope,error=dict(code=-32601,message='Unknown method'))
+        return dict(**envelope,result=result)
     return await run_in_threadpool(dispatch)
