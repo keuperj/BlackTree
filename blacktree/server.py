@@ -133,7 +133,7 @@ async def body(req):
 
 
 def owner(p):
-    return p['events'][0]['actor']
+    return p.get('owner',p['events'][0]['actor'])
 
 
 def manager(p, uid):
@@ -178,7 +178,34 @@ def operation(name, d, who):
     raise Problem(404, 'Unknown operation')
 
 
+def github_user(value):
+    username = label(value,40).removeprefix('@')
+    require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,38}',username),'Enter a valid GitHub username')
+    try:
+        r = httpx.get('https://api.github.com/users/'+username,timeout=6,
+                      headers={'Accept':'application/vnd.github+json','User-Agent':'BlackTree'})
+        require(r.status_code!=404,'No GitHub user found with that username',404)
+        require(r.status_code not in (403,429),'GitHub lookup is rate-limited or unavailable; try later',503)
+        r.raise_for_status()
+        profile=r.json()
+        require(profile['type']=='User','Choose a personal GitHub account, not an organization or bot')
+        require(type(profile['id']) is int and profile['id']>0 and profile['login'].lower()==username.lower(),
+                'GitHub could not confirm this account',502)
+        return str(profile['id']),profile['login']
+    except (httpx.HTTPError,ValueError,TypeError,AttributeError,KeyError) as exc:
+        raise Problem(502,'GitHub could not verify the username; try again later') from exc
+
+
 def browser(req, name, d):
+    verified = None
+    if name in ('member','user') and 'username' in d and not d.get('remove'):
+        with LOCK:
+            who=human(req,accounts())
+            require(who['id']==admin if name=='user' else manager(project(d['project'],who),who['id']),
+                    'Not allowed to add users',403)
+        # Do not hold the workspace lock during network I/O; check access again below.
+        target,verified=github_user(d['username'])
+        d={**d,'id':target}
     with LOCK:
         a = accounts()
         who = human(req, a)
@@ -197,7 +224,8 @@ def browser(req, name, d):
                 for k,v in list(sessions.items()):
                     if v[1]==target: sessions.pop(k,None)
             else:
-                a['users'].setdefault(target,'Invited')
+                if verified: a['users'][target]=verified
+                else: a['users'].setdefault(target,'Invited')
             audit(a,uid,'remove user' if d.get('remove') else 'invite user',target)
         elif name == 'settings':
             github=d['github_id'].strip(); display=d['display_name'].strip(); sort=d['sort']
@@ -219,8 +247,14 @@ def browser(req, name, d):
                     a['keys']={k:v for k,v in a['keys'].items() if not (v.get('project')==pid and v['owner']==target)}
                     audit(a,uid,'remove project member and keys',dict(project=pid,user=target))
                 else:
+                    if verified and uid==admin and target not in a['users']:
+                        a['users'][target]=verified
+                        audit(a,uid,'invite user',target)
                     require(target in a['users'],'Ask the administrator to invite that GitHub ID to the workspace first')
                     require(target not in members,'Already a member'); members.append(target)
+                    if verified and a['users'][target]!=verified:
+                        a['users'][target]=verified
+                        audit(a,uid,'verify GitHub username',target)
                 ws.persist(p,dict(action='remove member' if d.get('remove') else 'add member',actor=who,target=target))
             elif name=='delete_project':
                 require(manage,'Owner or administrator required',403)
@@ -241,6 +275,12 @@ def browser(req, name, d):
                 audit(a,uid,'revoke key',d['id'])
         elif name == 'create':
             return {'id':ws.create(d['name'],who)}
+        elif name == 'clone':
+            source=project(d['project'],who)
+            try:
+                return {'id':ws.clone(source,d['name'],who)}
+            except (OSError,subprocess.SubprocessError) as exc:
+                raise Problem(503,'Could not copy the repository; the original is unchanged') from exc
         elif name == 'git':
             project(d['project'],who)
             return {'log':ws.git(d['project'],'log','-40','--format=%h %as %s')}

@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -101,6 +102,21 @@ class Workspace:
         self.persist(p, dict(action='create project', actor=actor))
         self.edit(p, dict(file='main.tex', revision=0, ops=[dict(start=0,end=0,text='\\documentclass{article}\n\\begin{document}\nStart writing here.\n\\end{document}\n')]), dict(kind='template', name='Starter template'))
         return p['id']
+
+    def clone(self, source, name, actor):
+        name = label(name)
+        require(name != source['name'], 'Choose a new name for the copy')
+        pid = uuid.uuid4().hex
+        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
+            stage = Workspace(tmp)
+            subprocess.run(['git','clone','--quiet','--no-local','--single-branch','--',
+                            self.repo(source['id']),stage.repo(pid)],check=True,timeout=60)
+            stage.git(pid,'remote','remove','origin')
+            p = stage.load(pid)
+            p.update(id=pid,name=name,owner=actor,members=[])
+            stage.persist(p,dict(action='clone project',actor=actor,source=source['id']))
+            stage.repo(pid).rename(self.repo(pid))
+        return pid
 
     def edit(self, p, data, actor):
         f = filename(data['file'])

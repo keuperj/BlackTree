@@ -74,7 +74,7 @@ For other hosts, set `BLACKTREE_ORIGIN` to the exact external HTTPS origin, upda
 
 ### First session
 
-1. Sign in as the configured administrator. Open Settings in the top-right corner and invite teammates by numeric GitHub ID. Users can set a contact GitHub ID, display name, and dashboard ordering. These settings never change the OAuth-verified account or its privileges.
+1. Sign in as the configured administrator. Open Settings in the top-right corner and invite teammates by GitHub username. Users can set a contact GitHub ID, display name, and dashboard ordering. These settings never change the OAuth-verified account or its privileges.
 2. Create a project and edit `main.tex`. Open multiple files as tabs, upload UTF-8 LaTeX/text files, leave file comments, and explicitly save edits. Use **Refresh project** to load collaborators' changes. Conflicting writes are rejected; copy a conflicting draft before refreshing and manually reapply it.
 3. Use **Inspect provenance** to inspect saved passages and the per-file timeline. Select a passage to see its contributor. Unchanged text retains its prior attribution; deletion and replacement operations remain in history. Starter boilerplate is marked as a template, not human work.
 4. Click **Compile main.tex**. BlackTree builds the shared TeX image if missing and starts a private worker on demand. No manual `docker run` is needed.
@@ -82,6 +82,10 @@ For other hosts, set `BLACKTREE_ORIGIN` to the exact external HTTPS origin, upda
 ### Managing projects
 
 The scrollable dashboard lists accessible projects, their original owners and the time of the last document edit. Use each row’s folder to open it, people icon to inspect membership, and key icon to issue or revoke project-specific agent credentials. Owners and the workspace administrator may add/remove invited users and manage all keys for that project. Other members manage only their own keys. Removing a project member also revokes their keys for it.
+
+The overlapping-squares icon clones the project under a new name. The copy keeps the saved source, file revisions, provenance, comments and Git history. You own the independent copy; members, agent keys and Git remotes are not carried over.
+
+To add a user, enter their exact GitHub username and press **+**. BlackTree verifies the account with GitHub and stores its numeric ID. Administrators may invite a new workspace user directly from the project dialog; other project owners can add existing workspace users. If GitHub cannot verify the account, no user is added.
 
 The trash icon requires typing the exact project name. Deletion removes the project from the workspace and revokes its keys; the server retains its Git repository under `BLACKTREE_HOME/deleted-projects/`. A published GitHub remote is not deleted.
 

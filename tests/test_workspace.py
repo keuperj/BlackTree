@@ -103,6 +103,46 @@ def test_project_dashboard_permissions(client):
     assert post('read_project',project=pid).status_code==404 and (s.home/'deleted-projects'/pid/'.git').is_dir()
 
 
+def test_clone_project(client):
+    def post(endpoint,**d): return client.post('/api/'+endpoint,json=d)
+    pid=post('create',name='Original').json()['id']
+    post('comment',project=pid,file='main.tex',text='Keep this note.').raise_for_status()
+    post('new_key',project=pid,name='Original agent').raise_for_status()
+    post('user',id='71').raise_for_status()
+    s.sessions['member']=(time.time()+60,'71'); client.cookies.set('__Host-session','member')
+    assert post('clone',project=pid,name='Forbidden').status_code==404
+    client.cookies.set('__Host-session','session');post('member',project=pid,id='71').raise_for_status()
+    original=s.ws.load(pid); head=s.ws.git(pid,'rev-parse','HEAD').strip()
+    client.cookies.set('__Host-session','member')
+    assert post('clone',project=pid,name='Original').status_code==400
+    copy=post('clone',project=pid,name='Independent copy').json()['id']; result=s.ws.load(copy)
+    assert result['owner']['id']=='71' and result['name']=='Independent copy'
+    assert result['events'][:-1]==original['events'] and result['files']==original['files']
+    assert s.ws.git(copy,'rev-parse','HEAD^').strip()==head and not s.ws.git(copy,'remote').strip()
+    assert post('access',project=copy).json()==dict(keys=[],members=[])
+    post('edit_file',project=copy,file='main.tex',revision=result['files']['main.tex']['revision'],ops=[dict(start=0,end=0,text='% copy only\n')]).raise_for_status()
+    assert s.ws.load(pid)==original and s.ws.git(pid,'rev-parse','HEAD').strip()==head
+
+
+def test_verified_usernames(client,monkeypatch):
+    def post(endpoint,**d): return client.post('/api/'+endpoint,json=d)
+    pid=post('create',name='Paper').json()['id']; lookups=[]
+    def github(url,**kwargs):
+        login=url.rsplit('/',1)[1];lookups.append(login)
+        status={'absent':404,'limited':429}.get(login,200)
+        return s.httpx.Response(status,request=s.httpx.Request('GET',url),json=dict(id=71 if login=='writer' else 72,login=login,type='Organization' if login=='org' else 'User'))
+    monkeypatch.setattr(s.httpx,'get',github)
+    for login,code in [('absent',404),('limited',503),('org',400),('bad/name',400)]:
+        assert post('member',project=pid,username=login).status_code==code
+    assert not post('access',project=pid).json()['members']
+    assert post('member',project=pid,username='@writer',id='999').is_success
+    assert post('access',project=pid).json()['members']==[dict(id='71',name='writer')]
+    assert post('user',username='reviewer').is_success and s.accounts()['users']['72']=='reviewer'
+    s.sessions['member']=(time.time()+60,'71');client.cookies.set('__Host-session','member')
+    assert post('member',project=pid,username='forbidden').status_code==403
+    assert 'bad/name' not in lookups and 'forbidden' not in lookups
+
+
 def test_login_host_and_state(client, monkeypatch):
     monkeypatch.setattr(s,'origin','https://localhost:8443')
     monkeypatch.setattr(s,'flows',{})
