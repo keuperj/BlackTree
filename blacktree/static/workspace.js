@@ -97,13 +97,15 @@ bind('revertRevision',()=>{
 
 function drawPickDiff(h){const out=$('revisionSource');out.replaceChildren();const save=$('savePicks');
   function update(){save.disabled=!h.picks.size;save.textContent=`Save picks (${h.picks.size})`;}
-  update();if(!h.changes.length){out.textContent='No differences.';return;}
-  out.append(node('p',`Select changes to undo in target r${h.to}. Unselected changes stay as shown.`));
-  h.changes.forEach((c,i)=>{const box=node('section',''),head=node('header','');box.className='pick-block';
-    const pick=control('undo',`Undo change ${i+1}`,()=>{if(h.picks.has(i))h.picks.delete(i);else h.picks.add(i);const on=h.picks.has(i);pick.setAttribute('aria-pressed',String(on));box.classList.toggle('picked',on);update();});
-    pick.setAttribute('aria-pressed','false');head.append(pick,node('strong',`Change ${i+1} · r${h.from} line ${c.source_line} → r${h.to} line ${c.target_line}`));box.append(head);
-    for(const [text,sign,kind] of [[c.before,'−','diff-remove'],[c.after,'+','diff-add']]){if(!text)continue;const block=node('pre',text.replace(/[^\n]*\n|[^\n]+$/g,line=>sign+' '+line));block.className=kind;box.append(block);}out.append(box);
-  });
+  update();out.append(node('p',h.changes.length?`Select changes to undo in target r${h.to}. Unselected changes stay as shown.`:'No differences.'));
+  const grid=node('div','');grid.className='diff-grid';const target=Array.from(h.target);let pos=0;
+  function row(){const gutter=node('div',''),code=node('div','');gutter.className='diff-gutter';code.className='diff-code';grid.append(gutter,code);return {gutter,code};}
+  function context(end){if(end>pos)row().code.append(node('pre',target.slice(pos,end).join('')));}
+  h.changes.forEach((c,i)=>{context(c.b);const {gutter,code}=row();
+    const pick=control('undo',`Undo change ${i+1}`,()=>{if(h.picks.has(i))h.picks.delete(i);else h.picks.add(i);pick.setAttribute('aria-pressed',String(h.picks.has(i)));update();});
+    pick.setAttribute('aria-pressed','false');pick.title=`Undo change ${i+1} · r${h.from} line ${c.source_line} → r${h.to} line ${c.target_line}`;gutter.append(pick);
+    for(const [text,sign,kind] of [[c.before,'−','diff-remove'],[c.after,'+','diff-add']]){if(!text)continue;const block=node('pre',text.replace(/[^\n]*\n|[^\n]+$/g,line=>sign+' '+line));block.className=kind;code.append(block);}pos=c.end_b;
+  });context(target.length);out.append(grid);
 }
 workspaceIcons.undo='M9 4 3 10l6 6 M3 10h11a6 6 0 0 1 6 6v3';
 bind('savePicks',()=>{const h=revisionSession;if(!h?.picks.size)return;const project=p.id,path=file,ids=[...h.picks].sort((a,b)=>a-b);
