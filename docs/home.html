@@ -9,7 +9,23 @@
 <main id="product"><div class="hero-grid"><div class="pitch"><div class="landing-brand"><img src="assets/tree.svg" alt="" width="64" height="64"><small>BLACKTREE / LATEX WORKSPACE</small></div>
 <h1>One paper. <br>Many authors.</h1><p class="lead">Write LaTeX together and see who wrote each passage. BlackTree brings the source, its Git history, and the finished PDF into one workspace on your own server.</p>
 <div class="calls"><a class="primary" href="server-local-trial.html">Get BlackTree →</a><a href="#tour">See the workspace ↓</a></div></div>
-<figure class="hero-shot" id="film"><video controls playsinline preload="none" width="1280" height="720" poster="assets/blacktree-film-poster.webp" aria-label="BlackTree product film: One paper. Many authors." aria-describedby="film-summary"><source src="assets/blacktree-film.mp4" type="video/mp4"><source src="assets/blacktree-film.webm" type="video/webm">Your browser cannot play this film.</video><figcaption><b>BLACKTREE / PRODUCT FILM</b> 26 seconds · Silent · <a href="assets/blacktree-film.mp4">Open MP4</a></figcaption><details><summary>Film transcript</summary><p id="film-summary">One paper. Many authors. BlackTree is a LaTeX workspace for people and their agents. Edit the experiment, compile the PDF, and jump between the two. Inspect a passage to see its author and declared human contribution. Anchor a question to a passage; the note follows the edit. Bring your coauthors, connect an agent, and keep the history in Git on your own server.</p></details></figure></div>
+<figure class="hero-shot" id="film"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/blacktree-film-poster.webp"><img id="trailer" src="assets/blacktree-film.gif" width="800" height="450" alt="BlackTree in action: writing LaTeX, inspecting contributions and reviewing comments" aria-describedby="film-summary"></picture>
+<figcaption><button hidden id="toggle-film" aria-controls="trailer">Stop animation</button> 26 seconds · <a href="assets/blacktree-film.gif">GIF</a> · <a href="assets/blacktree-film.mp4">MP4</a></figcaption>
+<script>
+const trailer = document.getElementById('trailer');
+const toggle = document.getElementById('toggle-film');
+const poster = trailer.previousElementSibling;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+function setPlaying(play) {
+  poster.media = play ? 'not all' : 'all';
+  toggle.textContent = play ? 'Stop animation' : 'Play animation';
+}
+setPlaying(!reduced.matches);
+toggle.hidden = false;
+toggle.onclick = () => setPlaying(poster.media === 'all');
+reduced.addEventListener('change', () => setPlaying(!reduced.matches));
+</script>
+<details><summary>Film transcript</summary><p id="film-summary">One paper. Many authors. BlackTree is a LaTeX workspace for people and their agents. Edit the experiment, compile the PDF, and jump between the two. Inspect a passage to see its author and declared human contribution. Anchor a question to a passage; the note follows the edit. Bring your coauthors, connect an agent, and keep the history in Git on your own server.</p></details></figure></div>
 <section id="tour"><small>INSIDE BLACKTREE</small><h2>Follow a sentence through review.</h2>
 <div class="tour-grid"><section><div class="panel-label">02 / ATTRIBUTION</div><h3>Who wrote this?</h3><p>Select a passage to see its contributor and edit history. Agent edits include their declared human input. Compare revisions and restore the wording you want to keep.</p><a class="shot" href="assets/provenance.webp"><img loading="lazy" src="assets/provenance.webp" alt="Color-coded passages in the provenance inspector with a contributor legend"></a></section>
 <section><div class="panel-label">03 / DISCUSSION</div><h3>Review the passage, not a line number.</h3><p>Attach a comment to a selection. The note follows the passage as it moves; if the passage disappears, the note detaches instead of pointing at unrelated text.</p><a class="shot" href="assets/comments.webp"><img loading="lazy" src="assets/comments.webp" alt="Reviewer comments attached to passages in the demo paper"></a></section></div></section>

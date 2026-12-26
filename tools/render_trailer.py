@@ -75,6 +75,15 @@ def render():
     subprocess.run([encoder, '-v', 'error', '-y', '-i', str(ASSETS/'blacktree-film.mp4'),
                     '-an', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '33', '-row-mt', '1',
                     '-threads', '4', '-cpu-used', '5', str(ASSETS/'blacktree-film.webm')], check=True)
+    make_gif(encoder)
+
+
+def make_gif(encoder):
+    # A shared palette and no dithering keep the static type and backgrounds stable.
+    filters = ('fps=6,scale=800:450:flags=lanczos,split[a][b];'
+               '[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none:diff_mode=rectangle')
+    subprocess.run([encoder, '-v', 'error', '-y', '-i', str(ASSETS/'blacktree-film.mp4'),
+                    '-filter_complex', filters, '-loop', '0', str(ASSETS/'blacktree-film.gif')], check=True)
 
 
 if __name__=='__main__':render()
