@@ -1,6 +1,6 @@
 # Build and publish the handbook
 
-The website uses the repository’s README, user and server manuals, and agent guides as its source. Edit those Markdown files rather than generated HTML. The layout, stylesheet, and screenshots live in `docs/`. Screenshots show the fictional demo project, not a production workspace. For replacements, capture the same action in an isolated demo workspace; never include private paper content, cookies, or credential dialogs.
+The landing page (`docs/home.html`) introduces the workspace. The build turns every level-two heading of `USER.md` and every level-two and level-three heading of `SERVER.md` into a navigable topic. Edit the canonical manuals rather than the generated pages. Their introductions stay on `user.html` and `server.html`; each links to its chapters. The agent guides and MCP reference are included locally. Navigation, images, styles and the downloadable systemd unit work offline; external references are optional links, not runtime dependencies. The layout, stylesheet and screenshots live in `docs/`. Screenshots show the fictional demo project, not a production workspace. For replacements, capture the same action in an isolated demo workspace; never include private paper content, cookies, or credential dialogs.
 
 ## Preview locally
 

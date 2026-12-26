@@ -12,7 +12,7 @@ python3 -m venv .venv
 .venv/bin/python -m blacktree
 ```
 
-Visit `https://localhost:8443`. On first use BlackTree generates a self-signed localhost certificate and key in `.blacktree/tls/`. Trust only the certificate for local testing; never distribute its private key. Stop with Ctrl+C. For local sign-in, follow step 3 below using `https://localhost:8443` and `https://localhost:8443/callback`; export `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `BLACKTREE_ADMIN_ID` privately in the launch environment. Use the same hostname throughout sign-in.
+Visit `https://localhost:8443`. On first use BlackTree generates a self-signed localhost certificate and key in `.blacktree/tls/`. Trust only the certificate for local testing; never distribute its private key. Stop with Ctrl+C. For local sign-in, follow [the OAuth and TLS setup](SERVER.md#3-register-oauth-and-install-tls-credentials) using `https://localhost:8443` and `https://localhost:8443/callback`; export `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `BLACKTREE_ADMIN_ID` privately in the launch environment. Use the same hostname throughout sign-in.
 
 ## Ubuntu installation: a service started at boot
 
