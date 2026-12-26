@@ -55,6 +55,7 @@ function renderProjects(){
 function renameDialog(x){modal('Rename project');const input=fieldForm(panel,'Project name','save',async name=>{await api('rename_project',{project:x.id,name});dialog.close();await landing();},120,'Save project name');input.value=x.name;input.focus();input.select();}
 function renderSettings(){const settings=overview.profile; $('verified').textContent=`Verified GitHub account: ${overview.login} · ${overview.user.id}`;
   $('contact').value=settings.github_id??overview.user.id;$('display').value=settings.display_name??'';$('sort').value=settings.sort||'recent';
+  $('accountKeys').replaceChildren();for(const k of overview.keys.filter(k=>k.scope==='account'))row('accountKeys',k.name,control('delete',`Revoke ${k.name}`,async()=>{if(confirm(`Revoke account key ${k.name}?`)){await api('revoke_account_key',{id:k.id});await landing();}}));
   $('users').replaceChildren();for(const [id,name] of Object.entries(overview.users))row('users',`${name} · ${id}`,id!==overview.user.id&&control('delete',`Remove workspace member ${name}`,async()=>{if(confirm(`Remove ${name} from the workspace and revoke their keys?`)){await api('user',{id,remove:true});await landing();}}));
   for(const [i,[id,name]] of Object.entries(overview.users).entries()){const color=colorPicker(`Workspace color for ${name}`,overview.colors[id]);$('users').children[i].append(color,control('save',`Save workspace color for ${name}`,async()=>{await api('user_color',{id,color:color.value});await landing();}));}
 }
@@ -67,6 +68,8 @@ async function landing(){if(dirty()&&!confirm('Discard all unsaved edits?'))retu
 bind('home',()=>location.pathname==='/settings'?location.assign('/'):landing());
 bind('logout',async()=>{if(dirty()&&!confirm('Discard drafts and sign out?'))return;await api('logout');drafts={};location.assign('/');});
 bind('create',()=>{modal('Create project');fieldForm(panel,'Project name','add',async name=>{const {id}=await api('create',{name});dialog.close();await openProject(id);});});
+bind('delegate',()=>{modal('Authorize full account access?');panel.append(node('p','This agent can read and modify all projects available to you, manage credentials, and use your administrative permissions. Only authorize a trusted agent.'));
+  fieldForm(panel,'Agent name','keys',async name=>{const r=await api('new_account_key',{name,confirm:true});await landing();modal('Copy account key now');const input=node('input','');input.readOnly=true;input.value=r.token;input.setAttribute('aria-label','Account agent token');panel.append(input);input.select();},120,'Authorize full account access');});
 bind('invite',()=>{modal('Invite workspace member');usernameForm(async (username,color)=>{await api('user',{username,color});dialog.close();await landing();},overview.suggested_color);});
 $('profileForm').onsubmit=e=>{e.preventDefault();action(async()=>{await api('settings',{github_id:$('contact').value,display_name:$('display').value,sort:$('sort').value});await landing();$('status').textContent='Settings saved.';})();};
 action(landing)();

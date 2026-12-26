@@ -18,6 +18,8 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from .agent_tools import tools, account_tools, validate
+from .agent_views import comments, provenance
 from .compiler import Compiler, IMAGE, docker
 from .store import splice, LOCK, Problem, Workspace, label, require, stamp, write
 
@@ -177,7 +179,7 @@ def manager(p, uid):
 def allowed(p, who):
     agent = who['kind']=='agent'
     uid = who['owner'] if agent else who['id']
-    return (not agent or who.get('project')==p['id']) and (manager(p,uid) or uid in p.get('members',[]))
+    return (not agent or who.get('scope')=='account' or who.get('project')==p['id']) and (manager(p,uid) or uid in p.get('members',[]))
 
 
 def project(pid, who):
@@ -193,7 +195,7 @@ def projects(who):
         if allowed(p,who):
             last=next(e['time'] for e in reversed(p['events']) if e['action'] in ('edit','create project'))
             rows.append(dict(id=p['id'],name=p['name'],owner=owner(p),last_edit=last,
-                             manage=who['kind']=='human' and manager(p,who['id'])))
+                             manage=(who['kind']=='human' or who.get('scope')=='account') and manager(p,who.get('owner',who['id']))))
     return sorted(rows,key=lambda row:row['last_edit'],reverse=True)
 
 
@@ -222,13 +224,14 @@ def operation(name, d, who):
         ws.persist(p,event)
         return {'ok':True}
     if name=='delete_comments':
-        require(who['kind']=='human','Browser account required',403)
+        uid=who.get('owner',who['id'])
         require(d.get('version')==len(p['events']),'Comments or document changed. Refresh and review the selection again.',409)
         ids=d.get('ids');require(isinstance(ids,list) and ids and all(type(i) is int and 0<=i<len(p['events']) for i in ids),'Select comments to delete')
         removed={i for e in p['events'] if e['action']=='delete comments' for i in e['ids']}
         for i in set(ids):
             e=p['events'][i];require(e['action']=='comment' and i not in removed,'Comment no longer available',409)
-            a=e['actor'];require(manager(p,who['id']) or who['id']==(a.get('owner') if a['kind']=='agent' else a.get('id')),'Cannot delete another contributor’s comments',403)
+            a=e['actor'];can_delete=(manager(p,uid) or uid==a.get('owner',a.get('id'))) if who['kind']=='human' or who.get('scope')=='account' else a['kind']=='agent' and a['id']==who['id']
+            require(can_delete,'Cannot delete another contributor’s comments',403)
         ws.persist(p,dict(action='delete comments',actor=who,ids=sorted(set(ids))))
         return {'ok':True}
     raise Problem(404, 'Unknown operation')
@@ -294,7 +297,7 @@ def write_restored(p,path,doc,who):
     old,new=current['text'],doc['text'];start=0;a=len(old);b=len(new)
     while start<min(a,b) and old[start]==new[start]: start+=1
     while a>start and b>start and old[a-1]==new[b-1]: a-=1;b-=1
-    ws.edit(p,dict(file=path,revision=current['revision'],ops=[dict(start=start,end=a,text=new[start:b])]),who,restored=doc)
+    ws.edit(p,dict(file=path,revision=current['revision'],mode='free',human_percent=0,ops=[dict(start=start,end=a,text=new[start:b])]),who,restored=doc)
 
 
 def revision_view(p,d):
@@ -342,24 +345,35 @@ def save_picks(p,d,who):
     write_restored(p,path,dict(text=''.join(parts),spans=spans,revision=target,picks=dict(source=base,target=target,changes=sorted(ids))),who)
 
 
-def browser(req, name, d):
+def agent_identity(req,a):
+    auth=req.headers.get('authorization','');key=a['keys'].get(digest(auth[7:])) if auth.startswith('Bearer ') else None
+    require(key and (key.get('project') or key.get('scope')=='account') and key['owner'] in a['users'],'Valid agent key required',401)
+    return dict(kind='agent',**key)
+
+
+def browser(req,name,d):
+    return workspace_action(req,name,d,human)
+
+
+def workspace_action(req,name,d,identify):
     if name=='file_revision':
         with LOCK:
-            p=project(d['project'],human(req,accounts()))
+            p=project(d['project'],identify(req,accounts()))
         return revision_view(p,d)
     verified = None
     if name in ('member','user') and 'username' in d and not d.get('remove'):
         with LOCK:
-            who=human(req,accounts())
-            require(who['id']==admin if name=='user' else manager(project(d['project'],who),who['id']),
+            who=identify(req,accounts());uid=who.get('owner',who['id'])
+            require(uid==admin if name=='user' else manager(project(d['project'],who),uid),
                     'Not allowed to add users',403)
         # Do not hold the workspace lock during network I/O; check access again below.
         target,verified=github_user(d['username'])
         d={**d,'id':target}
     with LOCK:
         a = accounts()
-        who = human(req, a)
-        uid = who['id']
+        who = identify(req, a)
+        uid = who.get('owner',who['id'])
+        principal=dict(kind='human',id=uid,name=a.get('profiles',{}).get(uid,{}).get('display_name') or a['users'][uid])
         if name == 'overview':
             colors={i:account_color(a,i) for i in (a['users'] if uid==admin else [uid])}
             return dict(user=who, login=a['users'][uid], profile=a.get('profiles',{}).get(uid,{}), admin=uid==admin, users=a['users'] if uid==admin else {}, colors=colors,suggested_color=suggest_color(list(colors.values())),projects=projects(who), keys=[v for v in a['keys'].values() if v['owner']==uid])
@@ -369,9 +383,17 @@ def browser(req, name, d):
             elif name=='revert_revision': revert_revision(p,d,who)
             elif name=='save_picks': save_picks(p,d,who)
             return {**p,'display_colors':project_colors(p,a)}
+        if name=='new_account_key':
+            require(who['kind']=='human' and d.get('confirm') is True,'Explicit browser authorization required',403)
+            raw='bt_'+secrets.token_urlsafe(32);kid=secrets.token_hex(12)
+            a['keys'][digest(raw)]=dict(scope='account',owner=uid,id=kid,name=label(d['name']))
+            audit(a,uid,'delegate account key',kid);return dict(token=raw,id=kid)
+        if name=='revoke_account_key':
+            token=next((k for k,v in a['keys'].items() if v.get('scope')=='account' and v['owner']==uid and v['id']==d['id']),None)
+            require(token,'Key not available',404);del a['keys'][token];audit(a,who['id'],'revoke account key',d['id']);return {'ok':True}
         if name == 'logout':
             sessions.pop(req.cookies['__Host-session'], None)
-            audit(a, uid, 'logout', uid)
+            audit(a, who['id'], 'logout', uid)
         elif name == 'user':
             require(uid == admin, 'Administrator required', 403)
             target = d['id']; require(re.fullmatch('[1-9][0-9]{0,19}', target) and target != admin, 'Invalid user ID')
@@ -385,25 +407,25 @@ def browser(req, name, d):
                     a.setdefault('colors',{})[target]=user_color(d['color']) if 'color' in d else suggest_color([account_color(a,i) for i in a['users']])
                 if verified: a['users'][target]=verified
                 else: a['users'].setdefault(target,'Invited')
-            audit(a,uid,'remove user' if d.get('remove') else 'invite user',target)
+            audit(a,who['id'],'remove user' if d.get('remove') else 'invite user',target)
         elif name=='user_color':
             target=d['id'];require(uid==admin or uid==target,'Administrator required',403)
             require(target in a['users'],'Unknown account');a.setdefault('colors',{})[target]=user_color(d.get('color'))
-            audit(a,uid,'change user color',target)
+            audit(a,who['id'],'change user color',target)
         elif name == 'settings':
             github=d['github_id'].strip(); display=d['display_name'].strip(); sort=d['sort']
             require(not github or re.fullmatch('[1-9][0-9]{0,19}',github),'Enter a numeric GitHub contact ID')
             require(len(display)<=80 and sort in ('recent','name'),'Invalid profile settings')
             a.setdefault('profiles',{})[uid]=dict(github_id=github,display_name=display,sort=sort)
-            audit(a,uid,'update profile',uid)
+            audit(a,who['id'],'update profile',uid)
         elif name in ('access','member','rename_project','member_color','delete_project','new_key','revoke'):
-            p=project(d['project'],who); pid=p['id']; manage=manager(p,uid)
+            p=project(d['project'],who); pid=p['id']; manage=manager(p,uid) and (who['kind']=='human' or who.get('scope')=='account')
             if name=='access':
                 appearance={}
                 if d.get('include_colors'):
                     colors=project_colors(p,a);appearance=dict(colors=colors,suggested_color=suggest_color(list(colors.values())))
                 return dict(members=[dict(id=k,name=a['users'].get(k,k)) for k in p.get('members',[])],
-                            keys=[v for v in a['keys'].values() if v.get('project')==pid and (manage or v['owner']==uid)],**appearance)
+                            keys=[v for v in a['keys'].values() if v.get('project')==pid and (manage or (v['id']==who['id'] if who['kind']=='agent' and who.get('scope')!='account' else v['owner']==uid))],**appearance)
             if name=='member':
                 require(manage,'Owner or administrator required',403)
                 target=d['id']; members=p.setdefault('members',[])
@@ -411,19 +433,19 @@ def browser(req, name, d):
                 if d.get('remove'):
                     require(target in members,'Not a project member'); members.remove(target)
                     a['keys']={k:v for k,v in a['keys'].items() if not (v.get('project')==pid and v['owner']==target)}
-                    audit(a,uid,'remove project member and keys',dict(project=pid,user=target))
+                    audit(a,who['id'],'remove project member and keys',dict(project=pid,user=target))
                 else:
                     if 'color' in d: color=user_color(d['color'])
                     if verified and uid==admin and target not in a['users']:
                         a.setdefault('colors',{})[target]=color if 'color' in d else suggest_color([account_color(a,i) for i in a['users']])
                         a['users'][target]=verified
-                        audit(a,uid,'invite user',target)
+                        audit(a,who['id'],'invite user',target)
                     require(target in a['users'],'Ask the administrator to invite that GitHub ID to the workspace first')
                     require(target not in members,'Already a member'); members.append(target)
                     if 'color' in d: p.setdefault('user_colors',{})[target]=color
                     if verified and a['users'][target]!=verified:
                         a['users'][target]=verified
-                        audit(a,uid,'verify GitHub username',target)
+                        audit(a,who['id'],'verify GitHub username',target)
                 ws.persist(p,dict(action='remove member' if d.get('remove') else 'add member',actor=who,target=target))
             elif name=='member_color':
                 require(manage,'Owner or administrator required',403);target=d['id']
@@ -440,23 +462,23 @@ def browser(req, name, d):
                 trash=home/'deleted-projects'; trash.mkdir(exist_ok=True)
                 ws.repo(pid).rename(trash/pid)
                 a['keys']={k:v for k,v in a['keys'].items() if v.get('project')!=pid}
-                audit(a,uid,'delete project',pid)
+                audit(a,who['id'],'delete project',pid)
             elif name=='new_key':
                 raw='bt_'+secrets.token_urlsafe(32)
                 item=dict(id=secrets.token_hex(12),name=label(d['name']),owner=uid,project=pid)
                 a['keys'][digest(raw)]=item
-                audit(a,uid,'create project key',dict(project=pid,key=item['id']))
+                audit(a,who['id'],'create project key',dict(project=pid,key=item['id']))
                 return {'token':raw}
             else:
                 token=next((k for k,v in a['keys'].items() if v['id']==d['id'] and v.get('project')==pid and (manage or v['owner']==uid)),None)
                 require(token,'Key not available',404); del a['keys'][token]
-                audit(a,uid,'revoke key',d['id'])
+                audit(a,who['id'],'revoke key',d['id'])
         elif name == 'create':
-            return {'id':ws.create(d['name'],who)}
+            return {'id':ws.create(d['name'],who,principal=principal)}
         elif name == 'clone':
             source=project(d['project'],who)
             try:
-                return {'id':ws.clone(source,d['name'],who)}
+                return {'id':ws.clone(source,d['name'],who,principal=principal)}
             except (OSError,subprocess.SubprocessError) as exc:
                 raise Problem(503,'Could not copy the repository; the original is unchanged') from exc
         elif name == 'git':
@@ -471,7 +493,7 @@ def browser(req, name, d):
                 subprocess.run(['git','-C',ws.repo(pid),'push','origin','HEAD:refs/heads/main'], env={**os.environ,'GIT_TERMINAL_PROMPT':'0','GIT_SSH_COMMAND':'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes'},check=True,capture_output=True,timeout=30)
             except (subprocess.SubprocessError,OSError):
                 raise Problem(422,'Push failed. Check the configured GitHub origin, server credential and branch history.')
-            audit(a,uid,'push to GitHub',pid)
+            audit(a,who['id'],'push to GitHub',pid)
         else:
             return operation(name,d,who)
         return {'ok':True}
@@ -534,7 +556,13 @@ def preview(pid: str, req: Request):
 @app.post('/preview/{pid}/page/{token}/{page}')
 def preview_page(pid:str,token:str,page:int,req:Request,thumbnail:bool=False):
     with LOCK:
-        project(pid,human(req,accounts()));entry=viewer_cache.get(token)
+        who=human(req,accounts())
+    return render_page(pid,token,page,who,thumbnail)
+
+
+def render_page(pid,token,page,who,thumbnail=False):
+    with LOCK:
+        project(pid,who);entry=viewer_cache.get(token)
         require(entry and entry[0]==pid,'Preview expired. Compile again.',404)
         _,pdf,count=entry;require(1<=page<=count,'Unknown PDF page',404)
     require(render_slots.acquire(blocking=False),'Viewer busy. Retry shortly.',429)
@@ -548,54 +576,46 @@ def preview_page(pid:str,token:str,page:int,req:Request,thumbnail:bool=False):
     finally: render_slots.release()
 
 
-def schema(props):
-    return dict(type='object',properties=props,required=list(props),additionalProperties=False)
-
-
-S, I = {'type':'string'}, {'type':'integer'}
-tools = {name:dict(name=name,description=desc,inputSchema=schema(props)) for name,desc,props in [
-    ('list_projects','List shared projects.',{}),
-    ('read_project','Read files, revisions, provenance spans and chronological events.',dict(project=S)),
-    ('compile_project','Compile the saved main.tex and return diagnostics plus a PDF when available.',dict(project=S)),
-    ('get_compile_diagnostics','Read the latest completed project compile report, including warnings, errors and compiled file revisions.',dict(project=S)),
-    ('comment','Add a global comment, or supply file, revision and a Unicode code-point anchor for a selected passage.',dict(project=S,text=S)),
-    ('edit_file','Apply sequential Unicode code-point replacements. Revision 0 creates a file. Declare human input; free generation requires zero.',dict(project=S,file=S,revision=I,ops=dict(type='array',items=schema(dict(start=I,end=I,text=S))),mode=dict(enum=['polish','guided','free']),human_percent=dict(type='integer',minimum=0,maximum=100)))
-]}
-
-
-tools['comment']['inputSchema']['properties'].update(file=S,revision=I,anchor=schema(dict(start=I,end=I)))
-
-
 @app.post('/mcp')
 async def mcp(req: Request):
     d = await body(req)
     def dispatch():
         with LOCK:
-            a = accounts(); auth = req.headers.get('authorization','')
-            key = a['keys'].get(digest(auth[7:])) if auth.startswith('Bearer ') else None
-            require(key and key.get('project') and key['owner'] in a['users'], 'Valid project agent key required',401)
-            who = dict(kind='agent',**key)
+            who=agent_identity(req,accounts())
+            available={n:t for n,t in tools.items() if n not in account_tools or who.get('scope')=='account'}
         method, ident = d.get('method'), d.get('id'); envelope = dict(jsonrpc='2.0',id=ident)
         if d.get('jsonrpc')!='2.0' or not isinstance(method,str):
             return dict(**envelope,error=dict(code=-32600,message='Invalid request'))
         if 'id' not in d: return Response(status_code=202)
         if method == 'initialize':
-            result = dict(protocolVersion='2025-06-18',capabilities={'tools':{}},serverInfo=dict(name='blacktree',version='0.1.0'))
+            result = dict(protocolVersion='2025-06-18',capabilities={'tools':{}},instructions='Call tools/list and agent_guide first. Project keys are scoped; account delegation is explicit.',serverInfo=dict(name='blacktree',version='0.1.0'))
         elif method == 'ping': result = {}
-        elif method == 'tools/list': result = dict(tools=list(tools.values()))
+        elif method == 'tools/list': result = dict(tools=list(available.values()))
         elif method == 'tools/call':
             try:
-                params=d['params']; name=params['name']; require(name in tools,'Unknown tool')
+                params=d['params']; name=params['name']; require(name in available,'Unknown or unauthorized tool')
                 args=params.get('arguments',{})
+                validate(args,tools[name]['inputSchema'])
                 if name == 'compile_project':
                     pid=args['project']
-                    pdf,report,_=build_project(pid,who)
+                    if args.get('viewer'):
+                        pdf,report,_,view=build_project(pid,who,viewer=True);report={**report,'viewer':view}
+                    else: pdf,report,_=build_project(pid,who)
                     content=[dict(type='text',text=json.dumps(report,ensure_ascii=False))]
                     if pdf: content.insert(0,dict(type='resource',resource=dict(uri=f'blacktree://projects/{pid}/main.pdf',mimeType='application/pdf',blob=base64.b64encode(pdf).decode())))
                     result=dict(content=content,isError=not bool(pdf))
+                elif name=='render_page':
+                    png=render_page(args['project'],args['token'],args['page'],who,args.get('thumbnail',False)).body
+                    result=dict(content=[dict(type='image',mimeType='image/png',data=base64.b64encode(png).decode())])
                 else:
-                    with LOCK:
-                        out=operation(name,args,who)
+                    if name=='agent_guide': out=(Path(__file__).parent.parent/args.get('document','MCP.md')).read_text()
+                    elif name in ('list_comments','inspect_provenance'):
+                        with LOCK: p=project(args['project'],who)
+                        if name=='list_comments': out=comments(p,args)
+                        else:
+                            doc=p['files'][args['file']] if 'revision' not in args else revision_view(p,args)
+                            out=provenance(p,doc)
+                    else: out=workspace_action(req,name,args,agent_identity)
                     result=dict(content=[dict(type='text',text=json.dumps(out,ensure_ascii=False))])
             except (Problem,KeyError,TypeError,ValueError) as exc:
                 result=dict(isError=True,content=[dict(type='text',text=str(exc))])

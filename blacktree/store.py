@@ -112,15 +112,16 @@ class Workspace:
         self.git(p['id'], 'add', '--all')
         self.git(p['id'], 'commit', '-qm', f"{event['actor']['name']}: {event['action']} {event.get('file','')}")
 
-    def create(self, name, actor):
+    def create(self, name, actor, *, principal=None):
         p = dict(id=uuid.uuid4().hex, name=label(name), files={}, events=[])
+        if principal: p['owner']=principal
         self.repo(p['id']).mkdir()
         self.git(p['id'], 'init', '-q')
         self.persist(p, dict(action='create project', actor=actor))
         self.edit(p, dict(file='main.tex', revision=0, ops=[dict(start=0,end=0,text='\\documentclass{article}\n\\begin{document}\nStart writing here.\n\\end{document}\n')]), dict(kind='template', name='Starter template'))
         return p['id']
 
-    def clone(self, source, name, actor):
+    def clone(self, source, name, actor, *, principal=None):
         name = label(name)
         require(name != source['name'], 'Choose a new name for the copy')
         pid = uuid.uuid4().hex
@@ -130,7 +131,7 @@ class Workspace:
                             self.repo(source['id']),stage.repo(pid)],check=True,timeout=60)
             stage.git(pid,'remote','remove','origin')
             p = stage.load(pid)
-            p.update(id=pid,name=name,owner=actor,members=[])
+            p.update(id=pid,name=name,owner=principal or actor,members=[])
             stage.persist(p,dict(action='clone project',actor=actor,source=source['id']))
             stage.repo(pid).rename(self.repo(pid))
         return pid

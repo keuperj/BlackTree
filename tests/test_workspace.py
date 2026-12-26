@@ -52,6 +52,79 @@ def test_permissions(client):
     assert client.post('/mcp',json={}).status_code==401
 
 
+def mcp_client(client,token):
+    def rpc(method,params):
+        return client.post('/mcp',headers={'Authorization':'Bearer '+token},json=dict(jsonrpc='2.0',id=1,method=method,params=params))
+    def call(tool,**args):return rpc('tools/call',dict(name=tool,arguments=args)).json()['result']
+    return rpc,call
+
+
+def decoded(result):
+    assert not result.get('isError'),result
+    return json.loads(result['content'][0]['text'])
+
+
+def test_agent_review_workflow(client):
+    def api(n,**d):return client.post('/api/'+n,json=d).json()
+    pid=api('create',name='Draft')['id'];project=dict(project=pid)
+    rpc,call=mcp_client(client,api('new_key',**project,name='Reviewer')['token'])
+    names={t['name'] for t in rpc('tools/list',{}).json()['result']['tools']}
+    assert 'overview' not in names and 'save_picks' in names and call('user',id='7')['isError']
+    assert 'BlackTree MCP reference' in decoded(call('agent_guide'))
+    file=dict(**project,file='part.tex');edit=dict(**file,mode='guided',human_percent=75)
+    decoded(call('edit_file',**edit,revision=0,ops=[dict(start=0,end=0,text='🙂abc')]))
+    decoded(call('comment',**file,text='note',revision=1,anchor=dict(start=1,end=3)))
+    decoded(call('edit_file',**edit,revision=1,ops=[dict(start=0,end=0,text='\n')]))
+    view=decoded(call('inspect_provenance',**file));assert view['lines'][1]['ai_percent']==25
+    notes=decoded(call('list_comments',**project));note,=notes['comments'];assert note['line']==2 and note['range']==dict(start=2,end=4)
+    args=dict(**file,from_revision=1,revision=2)
+    assert decoded(call('file_revision',**args,interactive=True))['changes']
+    p=decoded(call('save_picks',**args,version=notes['version'],picks=[0]));assert p['files']['part.tex']['spans']==decoded(call('file_revision',**file,revision=1))['spans']
+    assert call('delete_comments',**project,version=notes['version'],ids=[note['id']])['isError']
+    decoded(call('delete_comments',**project,version=len(p['events']),ids=[note['id']]))
+    assert not decoded(call('list_comments',**project))['comments']
+    assert decoded(call('read_project',**project))==api('read_project',**project)
+
+
+def test_delegation_permissions(client):
+    def api(n,**d):return client.post('/api/'+n,json=d)
+    assert api('new_account_key',name='Agent').status_code==403
+    key=api('new_account_key',name='Dashboard',confirm=True).json();rpc,call=mcp_client(client,key['token'])
+    assert decoded(call('overview'))['admin']
+    pid=decoded(call('create',name='Delegated'))['id'];p=decoded(call('read_project',project=pid))
+    assert p['owner']['id']=='42' and p['events'][0]['actor']['id']==key['id']
+    decoded(call('user',id='71'));decoded(call('member',project=pid,id='71'))
+    s.sessions['member']=(time.time()+60,'71');client.cookies.set('__Host-session','member')
+    other=api('new_account_key',name='Member',confirm=True).json();_,member=mcp_client(client,other['token'])
+    assert member('user',id='72')['isError'] and member('rename_project',project=pid,name='X')['isError']
+    assert not decoded(member('overview'))['users']
+    decoded(call('member',project=pid,id='71',remove=True));assert member('read_project',project=pid)['isError']
+    decoded(call('revoke_account_key',id=key['id']));assert rpc('tools/list',{}).status_code==401
+
+
+def test_mcp_viewer(client,monkeypatch):
+    from types import SimpleNamespace
+    pid=client.post('/api/create',json={'name':'PDF'}).json()['id'];project=dict(project=pid)
+    _,call=mcp_client(client,client.post('/api/new_key',json=dict(**project,name='Viewer')).json()['token'])
+    meta=dict(pages=[[600,800]],boxes=[[1,'main.tex',3,20,40,90,12]])
+    monkeypatch.setattr(s.compiler,'compile',lambda who,files,viewer:(b'%PDF-test',[],meta))
+    monkeypatch.setattr(s,'viewer_cache',{})
+    view=json.loads(call('compile_project',**project,viewer=True)['content'][1]['text'])['viewer'];assert view['boxes']==meta['boxes']
+    def docker(*cmd,**kwargs):
+        assert '160' in cmd and kwargs['data']==b'%PDF-test';return SimpleNamespace(returncode=0,stdout=b'\x89PNG')
+    monkeypatch.setattr(s,'docker',docker)
+    assert call('render_page',**project,token=view['token'],page=2)['isError']
+    assert call('render_page',**project,token=view['token'],page=1,thumbnail=True)['content'][0]['type']=='image'
+
+
+def test_web_actions_have_documented_mcp_tools():
+    import re
+    actions=set().union(*(set(re.findall(r"api\('([^']+)'",p.read_text())) for p in s.assets.glob('*.js')))
+    assert actions-{'logout','new_account_key'}<=s.tools.keys()
+    reference=(s.assets.parent.parent/'MCP.md').read_text()
+    assert all(f'`{name}`' in reference for name in s.tools)
+
+
 def test_authenticated_compile_routes(client,monkeypatch):
     actors=[]
     def compile(who,files):
