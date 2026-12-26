@@ -31,7 +31,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .bar{flex-wrap:wrap;padding:.45rem 0}
 h3{margin:1rem 0 .45rem}
 #inspectPanel{overflow:auto}
-#attribution span{border-bottom:2px solid currentColor}
+#attribution span{color:#111;background:color-mix(in srgb,var(--author-color) 25%,white);border-bottom:2px solid var(--author-color)}
+#legend .provenance-key{border-inline-start:.55em solid var(--author-color);padding-inline-start:.5em}
 .agent{background:#000;color:#fff}
 .human{background:#fff;color:#000}
 #attribution .template{border-bottom-style:dotted}
@@ -67,15 +68,14 @@ dialog .inline-action input{height:2.6rem;min-width:0}
    per source line, including blank lines, at every pane width. */
 #codeView{display:flex;flex:1;min-height:12rem;overflow:hidden;border:1px solid #ddd}
 #codeView:focus-within{border-color:#444}#codeStack{position:relative;flex:1;min-width:0}
-#paint,#selectionPaint,#codeStack #editor{position:absolute;inset:0;margin:0;padding:8px;border:0;border-radius:0;font:14px/22px monospace;font-variant-ligatures:none;letter-spacing:0;white-space:pre;overflow-wrap:normal;tab-size:4;direction:ltr;text-align:left}
+#paint,#codeStack #editor{position:absolute;inset:0;margin:0;padding:8px;border:0;border-radius:0;font:14px/22px monospace;font-variant-ligatures:none;letter-spacing:0;white-space:pre;overflow-wrap:normal;tab-size:4;direction:ltr;text-align:left}
 #paint{overflow:hidden;pointer-events:none;color:#222}#codeStack #editor{width:100%;height:100%;min-height:0;overflow:auto;background:transparent;color:transparent;caret-color:#111;outline:none}
-#selectionPaint{pointer-events:none;overflow:hidden;color:transparent}#selectionPaint span{background:color-mix(in srgb,var(--author-color) 45%,transparent);box-shadow:inset 0 -2px var(--author-color)}
-#editor::selection{background:transparent;color:transparent}
+#editor::selection{background:rgba(78,128,220,.28);color:transparent}
 #gutter{overflow:hidden;align-self:start;flex:none;background:#fafafa;border-right:1px solid #ddd;color:#aaa;font:12px/22px monospace;user-select:none}#gutterRows{padding:8px 5px}#gutterRows>div{height:22px;display:flex;gap:.45em;align-items:center;justify-content:space-between}
 .ai-meter{display:block;width:17px;height:5px;border-radius:2px;background:#ddd;overflow:hidden}.ai-meter i{display:block;height:100%;background:#944212}.ai-meter.no-data{background:none;border:1px dashed #bbb}
 .tex-command{color:#5d3299}.tex-comment{color:#42724b}.tex-symbol{color:#126077}.tex-number{color:#984819}.tex-math{color:#aa2461}
-#colorLegend{max-height:28%;overflow:auto;padding:.45rem 0;font-size:.83rem}#actorChoices{display:flex;flex-wrap:wrap;gap:.35rem .7rem}#actorChoices label{display:inline-flex;align-items:center;gap:.25rem;overflow-wrap:anywhere}#actorChoices input{width:auto}#actorChoices .swatch{width:.65em;height:.65em;border-radius:50%;flex:none}
-.auth-run{border-bottom:2px solid var(--author-color);background:color-mix(in srgb,var(--author-color) 22%,white)}.template-run{border-bottom-style:dotted}.unselected-author{color:#888}#colorMode[aria-pressed=true]{background:#000;color:white}
+#colorLegend{max-height:28%;overflow:auto;padding:.45rem 0;font-size:.83rem}#heatKey span{display:inline-block;padding:0 .25em}#actorChoices{display:flex;flex-wrap:wrap;gap:.35rem .7rem}#actorChoices label{display:inline-flex;align-items:center;gap:.25rem;overflow-wrap:anywhere}#actorChoices input{width:auto}#actorChoices .swatch{width:.65em;height:.65em;border-radius:50%;flex:none}
+.auth-run{border-bottom:2px solid}.heat0{background:#edf5f2}.heat1{background:#fff1cf}.heat2{background:#ffdfaa}.heat3{background:#ffc395}.heat4{background:#ffabab}.template-run{border-bottom-style:dotted}.unselected-author{color:#888}#colorMode[aria-pressed=true]{background:#000;color:white}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #files ul{list-style:none;padding:0;margin:0}#files li ul{margin-left:.75rem;padding-left:.25rem;border-left:1px dotted #999}#files [aria-pressed=true]{background:#000;color:white}#files [aria-expanded]::after{content:'▾';margin-left:auto}#files [aria-expanded=false]::after{content:'▸'}
 #selectionComment{position:absolute;z-index:2;width:2rem;height:2rem;background:#fff;color:#000}
@@ -84,7 +84,7 @@ dialog .inline-action input{height:2.6rem;min-width:0}
 .comment-card{border-bottom:1px solid #ccc;padding:.4rem 0;overflow-wrap:anywhere}.comment-card time{display:block;font-size:.75rem}.comment-card p{white-space:pre-wrap;margin:.2rem 0}.comment-card .icon{width:1.75rem;height:1.75rem}.comment-authors label{display:flex;align-items:center;gap:.5rem}.comment-authors input{width:auto}.bulk-preview{max-height:10rem;overflow:auto}#dialogBody textarea{font:inherit;width:100%;resize:vertical}
 @media(max-width:680px){#commentRail{min-height:12rem}#comments{max-height:8rem}}
 #commentRail{overflow:auto;position:relative;overflow-anchor:none}#comments{overflow:visible;max-height:none}#railMarks{position:relative}#railMarks>.comment-card{position:absolute;width:100%}.comment-card{border-left:3px solid;margin-bottom:3px;padding:.2rem .3rem}.pick-note{display:grid;grid-template-columns:1fr auto;gap:.12rem;width:100%;border:0;text-align:left;background:white;color:black;padding:.15rem}.pick-note:hover:not(:disabled),.pick-note[aria-pressed=true]{color:black;background:#eee}.pick-note[aria-pressed=true]{outline:1px solid}.pick-note time,.pick-note span{grid-column:1/-1}.pick-note span{white-space:pre-wrap;overflow-wrap:anywhere}.pick-note small{letter-spacing:normal}.note-passage{background:#ffdf80;color:inherit;text-decoration:underline;text-decoration-color:#855800}.comment-card .icon{margin:.25rem .25rem 0 0}#commentsPanel .bar .icon{width:2rem;height:2rem}#commentsPanel .bar [aria-pressed=true]{background:black;color:white}
-@media(forced-colors:active){#paint,#selectionPaint{display:none}#codeStack #editor{color:CanvasText;caret-color:CanvasText}#editor::selection{color:HighlightText;background:Highlight}}
+@media(forced-colors:active){#paint{display:none}#codeStack #editor{color:CanvasText;caret-color:CanvasText}#editor::selection{color:HighlightText;background:Highlight}}
 
 .author-dot{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;flex:none}.bulk-preview p{border-left:3px solid;padding-left:.4rem}
 
