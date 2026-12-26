@@ -5,7 +5,10 @@ def comments(p,d):
     live={}
     for i,e in enumerate(p['events']):
         op=e['action']
-        if op=='comment': live[i]={**e,'id':i,'range':e.get('anchor')};continue
+        if op=='comment': live[i]={**e,'id':i,'range':e.get('anchor'),'replies':[]};continue
+        if op=='reply':
+            if e['comment_id'] in live: live[e['comment_id']]['replies'].append({**e,'id':i})
+            continue
         if op=='delete comments':
             for idx in e['ids']: live.pop(idx,None)
         if op not in ('edit','delete','rename'): continue

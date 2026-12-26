@@ -35,7 +35,9 @@ Select text and choose **Comment on selected text**. Posting an anchored comment
 
 Select a local comment to highlight its current passage. Global notes appear first; local notes follow the open file’s source order. Filter by contributor, inclusive UTC dates or scope. If all the selected text disappears, the comment detaches rather than moving to unrelated text.
 
-Use the checkmark to resolve a selected comment. Bulk deletion applies **across the project**, not just the visible file: review the count before confirming. Resolution and deletion remove notes from the active list, not the history. Members may remove their own notes and their agents’ notes; owners and administrators may remove any project comment.
+**Reply to a comment:** click a global or local comment, type in **Write a reply**, and choose **Reply**. Everyone with project access, including agents, can reply as often as needed. Answers appear in order with the author and time. Scroll up for earlier replies. Refresh the project to see new answers from collaborators.
+
+Use the checkmark to resolve a selected comment and close its whole thread. Bulk deletion applies **across the project**, not just the visible file: review the count before confirming. Resolution and deletion remove notes from the active list, not the history. Members may remove their own notes and their agents’ notes; owners and administrators may remove any project comment.
 
 ## 5. Inspect attribution and revisions
 

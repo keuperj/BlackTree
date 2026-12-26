@@ -223,6 +223,14 @@ def operation(name, d, who):
             event['anchor']=dict(start=start,end=end)
         ws.persist(p,event)
         return {'ok':True}
+    if name=='reply_comment':
+        root=d['comment_id'];events=p['events']
+        require(type(root) is int and 0<=root<len(events) and events[root]['action']=='comment',
+                'Choose an original comment')
+        require(not any(e['action']=='delete comments' and root in e['ids'] for e in events),
+                'This discussion is closed. Refresh the project to see current comments.',409)
+        ws.persist(p,dict(action='reply',comment_id=root,actor=who,text=label(d['text'],4000)))
+        return dict(ok=True,id=len(events)-1)
     if name=='delete_comments':
         uid=who.get('owner',who['id'])
         require(d.get('version')==len(p['events']),'Comments or document changed. Refresh and review the selection again.',409)

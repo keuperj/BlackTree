@@ -64,6 +64,48 @@ def decoded(result):
     return json.loads(result['content'][0]['text'])
 
 
+@pytest.mark.parametrize('anchored',[False,True])
+def test_comment_threads(client,anchored):
+    def post(endpoint,**args):return client.post('/api/'+endpoint,json=args)
+    pid=post('create',name='Discussion').json()['id']
+    other=post('create',name='Private').json()['id']
+    post('user',id='71').raise_for_status()
+    post('member',project=pid,id='71').raise_for_status()
+    doc=s.ws.load(pid)['files']['main.tex']
+    location=dict(file='main.tex',revision=doc['revision'],anchor=dict(start=0,end=3)) if anchored else {}
+    post('comment',project=pid,text='Question',**location).raise_for_status()
+    root=len(s.ws.load(pid)['events'])-1
+    s.sessions['member']=(time.time()+60,'71');client.cookies.set('__Host-session','member')
+    token=post('new_key',project=pid,name='Reviewer').json()['token']
+    _,call=mcp_client(client,token)
+    args=dict(project=pid,comment_id=root)
+    assert call('reply_comment',project=other,comment_id=root,text='Denied')['isError']
+    for bad in (-1,True,0,root+1):
+        assert post('reply_comment',project=pid,comment_id=bad,text='Invalid').status_code==400
+    for text in ('  ','x'*4001):assert call('reply_comment',**args,text=text)['isError']
+    for i in range(3):
+        post('reply_comment',**args,text=f'Human {i}').raise_for_status()
+        reply=decoded(call('reply_comment',**args,text=f'Agent {i}'))
+    result=decoded(call('list_comments',project=pid));thread,=result['comments']
+    assert thread['id']==root and thread['actor']['id']=='42'
+    assert [(r['actor']['kind'],r['text']) for r in thread['replies']]==[
+        (kind.lower(),f'{kind} {i}') for i in range(3) for kind in ('Human','Agent')]
+    assert thread['replies'][-1]['id']==reply['id']
+    assert all(r['time'] and r['comment_id']==root for r in thread['replies'])
+    assert call('reply_comment',project=pid,comment_id=reply['id'],text='Nested')['isError']
+    delete=dict(project=pid,ids=[root],version=result['version'])
+    assert post('delete_comments',**delete).status_code==403
+    client.cookies.set('__Host-session','session')
+    assert post('delete_comments',**{**delete,'version':root+1}).status_code==409
+    post('delete_comments',**delete).raise_for_status()
+    assert post('reply_comment',**args,text='Too late').status_code==409
+    assert call('reply_comment',**args,text='Too late')['isError']
+    assert decoded(call('list_comments',project=pid))['comments']==[]
+    saved=s.ws.load(pid)
+    assert saved['files']['main.tex']==doc and saved['events'][reply['id']]['text']=='Agent 2'
+    assert not s.ws.git(pid,'status','--porcelain')
+
+
 def test_agent_review_workflow(client):
     def api(n,**d):return client.post('/api/'+n,json=d).json()
     pid=api('create',name='Draft')['id'];project=dict(project=pid)
