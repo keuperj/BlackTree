@@ -7,7 +7,7 @@ function moveAnchor(r,op){if(!r)return null;const a=op.start,b=op.end,n=codeLeng
   if(a<=r.start&&b>=r.end)return null;
   return {start:r.start<a?r.start:a+n,end:r.end>b?r.end+delta:a};
 }
-function commentIndex(){if(cachedPaper===p)return;cachedPaper=p;const live=new Map();
+function commentIndex(){if(cachedPaper===p)return;if(cachedPaper?.id!==p.id){criteria=blankCriteria();selectedNote=null;}cachedPaper=p;const live=new Map();
   p.events.forEach((e,id)=>{
     if(e.action==='comment'){live.set(id,{...e,id,range:e.anchor||null});return;}
     if(e.action==='delete comments'){for(const i of e.ids)live.delete(i);return;}
@@ -18,32 +18,48 @@ function commentIndex(){if(cachedPaper===p)return;cachedPaper=p;const live=new M
     }
   });notes=[...live.values()];
 }
-function sortNotes(list){return [...list].sort((a,b)=>($('commentSort').value==='author'?a.actor.name.localeCompare(b.actor.name):0)||a.id-b.id);}
+const blankCriteria=()=>({authors:[],from:'',to:'',scope:'all'});
+let criteria=blankCriteria(),selectedNote=null,sortBy='time',syncPoints=[],layoutFrame=0;
+Object.assign(workspaceIcons,{clock:'M12 2a10 10 0 1 0 .1 0 M12 6v6l4 2',filter:'M2 4h20l-8 9v6l-4 2v-8z',resolved:'M3 12l6 6L21 5'});
+function matches(c,q){const day=c.time.slice(0,10);return (!q.authors.length||q.authors.includes(identity(c.actor)))&&(!q.from||day>=q.from)&&(!q.to||day<=q.to)&&(q.scope==='all'||q.scope===(c.anchor?'local':'global'));}
+function limited(q){return !!(q.authors.length||q.from||q.to||q.scope!=='all');}
+function compare(a,b){return (sortBy==='author'?a.actor.name.localeCompare(b.actor.name):0)||a.id-b.id;}
 function mayDelete(c){return overview.admin||overview.projects.find(x=>x.id===p.id)?.manage||overview.user.id===(c.actor.kind==='agent'?c.actor.owner:c.actor.id);}
-function card(c){const box=node('div','');box.className='comment-card';box.append(node('strong',c.actor.name),node('time',new Date(c.time).toLocaleString()),node('p',c.text));if(mayDelete(c))box.append(control('delete','Delete comment by '+c.actor.name,()=>deleteDialogFor(c)));return box;}
-function renderComments(){if(!p)return;commentIndex();const globals=sortNotes(notes.filter(c=>!c.anchor));$('comments').replaceChildren(...(globals.length?globals.map(card):[node('p','No global comments.')]));refreshCommentPositions();}
-function refreshCommentPositions(){if(!file||!drafts[file]||$('commentsPanel').hidden){positioned=[];scheduleRail();return;}
-  const d=drafts[file],starts=[0];let i=0;for(const ch of d.value){i++;if(ch==='\n')starts.push(i);}
-  positioned=[];for(const c of notes){if(!c.range||c.file!==file)continue;const r=d.ops.reduce(moveAnchor,c.range);if(!r)continue;
-    let l=0,h=starts.length;while(l+1<h){const mid=(l+h)>>1;if(starts[mid]<=r.start)l=mid;else h=mid;}positioned.push({c,line:l});
-  }scheduleRail();
+function card(c,line){const box=node('div',''),name=node('strong',c.actor.name),color=actorColor(identity(c.actor));box.className='comment-card';box.dataset.note=c.id;box.style.borderLeftColor=color;name.style.color=color;name.title=identity(c.actor);
+  const pick=button('',()=>pickNote(c));pick.className='pick-note';pick.setAttribute('aria-pressed',String(c.id===selectedNote));pick.append(name,node('small',line==null?'Global':`Line ${line+1}`),node('time',new Date(c.time).toLocaleString()),node('span',c.text));box.append(pick);
+  if(c.id===selectedNote&&mayDelete(c)){box.append(control('resolved','Resolve comment',()=>removeNotes([c.id],p.events.length)),control('delete','Delete comment by '+c.actor.name,()=>deleteDialogFor(c)));}return box;
 }
-function scheduleRail(){if(!railFrame)railFrame=requestAnimationFrame(()=>{railFrame=0;alignCommentPanes();drawRail();selectionButton();});}
-function alignCommentPanes(){const view=$('codeView'),rail=$('commentRail');let gap=0;
-  if(p&&!$('work').hidden&&!view.hidden&&rail.offsetHeight&&!matchMedia('(max-width:680px)').matches){
-    gap=Math.max(0,Math.ceil(rail.getBoundingClientRect().top-ed.getBoundingClientRect().top+(parseFloat(view.style.marginTop)||0)));
-  }if((parseFloat(view.style.marginTop)||0)!==gap)view.style.marginTop=gap+'px';
+function pickNote(c){selectedNote=c.id;const pos=positioned.find(v=>v.c.id===c.id);
+  if(pos){const lh=parseFloat(getComputedStyle(ed).lineHeight),top=pos.line*lh;if(top<ed.scrollTop||top+lh>ed.scrollTop+ed.clientHeight)ed.scrollTop=Math.max(0,top-ed.clientHeight/3);}
+  renderComments();const b=$('commentRail').querySelector(`[data-note="${c.id}"] .pick-note`);b?.focus({preventScroll:true});
 }
-function drawRail(){const rail=$('commentRail'),marks=$('railMarks');if(!p||rail.offsetHeight===0||$('inspectPanel').hidden===false){marks.replaceChildren();return;}
-  const groups=new Map(),lh=parseFloat(getComputedStyle(ed).lineHeight),padding=parseFloat(getComputedStyle(ed).paddingTop);
-  const desktop=!matchMedia('(max-width:680px)').matches;
-  // Align to the actual editor top on desktop; pin lines to the rail on mobile.
-  const base=(desktop?ed.getBoundingClientRect().top-rail.getBoundingClientRect().top:0)+padding-ed.scrollTop;
-  const children=[];for(const {c,line} of positioned){if(!groups.has(line))groups.set(line,[]);groups.get(line).push(c);}
-  for(const [line,list] of groups){const top=base+line*lh;if(top+lh<=0||top>=rail.clientHeight)continue;const sorted=sortNotes(list),first=sorted[0];
-    const b=button(`L${line+1} · ${first.actor.name}: ${first.text}${list.length>1?' (+'+(list.length-1)+')':''}`,()=>{modal(`Comments · ${file} · line ${line+1}`);sorted.forEach(c=>panel.append(card(c)));});b.className='line-note';b.style.top=top+'px';b.title=sorted.map(c=>c.actor.name+': '+c.text).join('\n');children.push(b);
-  }marks.replaceChildren(...children);
+function markPassage(range){const paint=$('paint');for(const m of paint.querySelectorAll('mark.note-passage'))m.replaceWith(document.createTextNode(m.textContent));
+  if(!range)return;const chars=Array.from(ed.value),start=chars.slice(0,range.start).join('').length,end=start+chars.slice(range.start,range.end).join('').length;
+  const walker=document.createTreeWalker(paint,NodeFilter.SHOW_TEXT),runs=[];let n,offset=0;
+  while((n=walker.nextNode())&&offset<end){const stop=offset+n.length;if(stop>start&&offset<end&&n.length)runs.push([n,Math.max(0,start-offset),Math.min(n.length,end-offset)]);offset=stop;}
+  for(const [text,a,b] of runs){if(b<text.length)text.splitText(b);const part=a?text.splitText(a):text,m=node('mark',part.data);m.className='note-passage';part.replaceWith(m);}
 }
+function renderComments(){if(!p)return;commentIndex();refreshCommentPositions();}
+function refreshCommentPositions(){if(!p)return;commentIndex();if($('commentsPanel').hidden){markPassage(null);return;}
+  const d=drafts[file],starts=[0];let i=0;for(const ch of d?.value||''){i++;if(ch==='\n')starts.push(i);}
+  positioned=[];const globals=[];for(const c of notes){if(!matches(c,criteria))continue;if(!c.anchor){globals.push(c);continue;}if(!d||!c.range||c.file!==file)continue;
+    const r=d.ops.reduce(moveAnchor,c.range);if(!r)continue;let l=0,h=starts.length;while(l+1<h){const mid=(l+h)>>1;if(starts[mid]<=r.start)l=mid;else h=mid;}positioned.push({c,line:l,r});}
+  positioned.sort((a,b)=>a.line-b.line||compare(a.c,b.c));if(!globals.some(c=>c.id===selectedNote)&&!positioned.some(x=>x.c.id===selectedNote))selectedNote=null;
+  $('comments').replaceChildren(...globals.sort(compare).map(c=>card(c,null)));$('railMarks').replaceChildren(...positioned.map(x=>card(x.c,x.line)));
+  if(!globals.length&&!positioned.length)$('comments').append(node('p',limited(criteria)?'No matching comments.':'No comments here yet.'));
+  $('filterComments').setAttribute('aria-pressed',String(limited(criteria)));markPassage(positioned.find(x=>x.c.id===selectedNote)?.r);queueLayout();
+}
+function queueLayout(){if(!layoutFrame)layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;layoutNotes();});}
+function layoutNotes(){const rail=$('commentRail'),marks=$('railMarks');if(!rail.clientHeight)return;
+  const lh=parseFloat(getComputedStyle(ed).lineHeight),offset=marks.offsetTop,head=ed.getBoundingClientRect().top-rail.getBoundingClientRect().top+8;
+  let bottom=0;syncPoints=[[0,0]];for(let i=0;i<positioned.length;i++){const el=marks.children[i];if(!el)continue;const y=positioned[i].line*lh,top=Math.max(bottom,y+head-offset);el.style.top=top+'px';bottom=top+el.offsetHeight+3;
+    if(y>syncPoints.at(-1)[0])syncPoints.push([y,Math.max(syncPoints.at(-1)[1],offset+top-head)]);}
+  marks.style.height=(positioned.length?Math.max(bottom,ed.scrollHeight-offset):0)+'px';syncColumn();
+}
+function syncColumn(){if(!positioned.length||!syncPoints.length||$('commentsPanel').hidden)return;const y=ed.scrollTop;let last=syncPoints[0],target=y;
+  for(const next of syncPoints.slice(1)){if(next[0]>y){target=last[1]+(y-last[0])*(next[1]-last[1])/(next[0]-last[0]);break;}last=next;target=last[1]+y-last[0];}$('commentRail').scrollTop=target;
+}
+function scheduleRail(){if(!railFrame)railFrame=requestAnimationFrame(()=>{railFrame=0;selectionButton();});}
 function selectionButton(){const b=$('selectionComment');if(!file||!p||$('work').hidden||$('codeView').hidden||ed.selectionStart===ed.selectionEnd||![ed,b].includes(document.activeElement)){b.hidden=true;return;}
   const at=ed.selectionDirection==='backward'?ed.selectionStart:ed.selectionEnd,style=getComputedStyle(ed),lh=parseFloat(style.lineHeight),prefix=ed.value.slice(0,at),line=prefix.split('\n').length-1;
   const y=line*lh+parseFloat(style.paddingTop)-ed.scrollTop;if(y+lh<0||y>=ed.clientHeight){b.hidden=true;return;}b.hidden=false;
@@ -51,8 +67,8 @@ function selectionButton(){const b=$('selectionComment');if(!file||!p||$('work')
 }
 for(const name of ['scroll','select','selectionchange','pointerup','keyup'])ed.addEventListener(name,scheduleRail);
 document.addEventListener('selectionchange',scheduleRail);document.addEventListener('focusin',scheduleRail);new ResizeObserver(scheduleRail).observe($('commentRail'));
-$('commentRail').addEventListener('wheel',e=>{if(e.deltaY){ed.scrollTop+=e.deltaY*(e.deltaMode===1?22:1);e.preventDefault();}},{passive:false});
-$('commentSort').onchange=renderComments;
+ed.addEventListener('scroll',syncColumn);new ResizeObserver(queueLayout).observe($('commentRail'));
+for(const [id,mode] of [['sortAuthor','author'],['sortTime','time']])bind(id,()=>{sortBy=mode;$('sortAuthor').setAttribute('aria-pressed',String(mode==='author'));$('sortTime').setAttribute('aria-pressed',String(mode==='time'));renderComments();});
 function commentDialog(){const f=file,id=p.id,d=drafts[f],selected=f&&!$('codeView').hidden&&ed.selectionStart!==ed.selectionEnd;
   const anchor=selected?{start:codeLength(ed.value.slice(0,ed.selectionStart)),end:codeLength(ed.value.slice(0,ed.selectionEnd))}:null;
   modal(anchor?'Comment on selected text':'Add global comment');
@@ -65,15 +81,27 @@ function commentDialog(){const f=file,id=p.id,d=drafts[f],selected=f&&!$('codeVi
   }finally{send.disabled=false;}})();};
 }
 bind('comment',commentDialog);bind('selectionComment',commentDialog);
-async function removeNotes(ids,version){await api('delete_comments',{project:p.id,ids,version});p=await api('read_project',{project:p.id});dialog.close();render();}
+async function removeNotes(ids,version){await api('delete_comments',{project:p.id,ids,version});p=await api('read_project',{project:p.id});if(dialog.open)dialog.close();render();}
 function deleteDialogFor(c){const version=p.events.length;modal('Delete comment?');panel.append(node('p',`${c.actor.name}: ${c.text}`),control('delete','Confirm delete comment',local(()=>removeNotes([c.id],version))));}
-function bulkDialog(){commentIndex();const permitted=notes.filter(mayDelete),version=p.events.length;modal('Manage comment deletion');panel.append(node('p','Across this project, select authors or an inclusive UTC date range. If both are set, both must match. Only comments you can delete are counted.'));
-  const set=node('fieldset','');set.append(node('legend','Authors'));const check=[];for(const [id,a] of new Map(permitted.map(c=>[identity(c.actor),c.actor]))){const l=node('label',''),input=node('input','');input.type='checkbox';input.value=id;l.append(input,document.createTextNode(`${a.name} · ${id}`));set.append(l);check.push(input);}set.className='comment-authors';panel.append(set);
-  function date(title){const l=node('label',title),i=node('input','');i.type='date';l.append(i);panel.append(l);return i;}
-  const from=date('From (UTC)'),to=date('Through (UTC)'),summary=node('p',''),preview=node('div','');preview.className='bulk-preview';panel.append(summary,preview);let ids=[];
-  const del=control('delete','Review deletion',()=>{const chosen=[...ids];modal('Confirm bulk deletion');panel.append(node('p',`Delete ${chosen.length} matching comment(s) from this project? Their audit history is retained.`),control('delete','Confirm bulk deletion',local(()=>removeNotes(chosen,version))));});panel.append(del);
-  function update(){const authors=new Set(check.filter(i=>i.checked).map(i=>i.value)),valid=!from.value||!to.value||from.value<=to.value;
-    const matches=sortNotes(permitted.filter(c=>{const day=c.time.slice(0,10);return valid&&(authors.size||from.value||to.value)&&(!authors.size||authors.has(identity(c.actor)))&&(!from.value||day>=from.value)&&(!to.value||day<=to.value);}));ids=matches.map(c=>c.id);summary.textContent=valid?`${ids.length} matching comment(s)`:'Start date must not follow end date.';del.disabled=!ids.length;preview.replaceChildren(...matches.map(c=>node('p',`${c.time.slice(0,10)} · ${c.actor.name} · ${c.text}`)));}
-  for(const i of [...check,from,to])i.oninput=update;update();
+function criteriaDialog(deleting){
+  commentIndex();const version=p.events.length,available=deleting?notes.filter(mayDelete):notes;
+  const q={...criteria,authors:[...criteria.authors]};modal(deleting?'Manage comment deletion':'Filter comments');
+  panel.append(node('p',deleting?'Project-wide deletion. Review the matching comments before confirming.':'Show project-wide comments and anchored comments for the open file. Criteria are combined.'));
+  const scopeLabel=node('label','Comment scope'),scope=node('select','');for(const [v,t] of [['all','Global and local'],['global','Global only'],['local','Local only']]){const opt=node('option',t);opt.value=v;scope.append(opt);}scope.value=q.scope;scopeLabel.append(scope);panel.append(scopeLabel);
+  const set=node('fieldset','');set.className='comment-authors';set.append(node('legend','Authors (none selected means all)'));const checks=[];
+  for(const [id,a] of new Map(available.map(c=>[identity(c.actor),c.actor]))){const l=node('label',''),input=node('input','');input.type='checkbox';input.value=id;input.checked=q.authors.includes(id);const sw=node('i','');sw.className='author-dot';sw.style.backgroundColor=actorColor(id);l.append(input,sw,document.createTextNode(`${a.name} · ${id}`));set.append(l);checks.push(input);}panel.append(set);
+  function date(title,value){const l=node('label',title),i=node('input','');i.type='date';i.value=value;l.append(i);panel.append(l);return i;}
+  const from=date('From (UTC)',q.from),to=date('Through (UTC)',q.to),summary=node('p',''),preview=node('div','');summary.setAttribute('role','status');preview.className='bulk-preview';panel.append(summary,preview);let ids=[];
+  const apply=control(deleting?'delete':'filter',deleting?'Review deletion':'Apply filter',()=>{
+    if(!deleting){criteria=q;dialog.close();renderComments();return;}
+    const chosen=[...ids];modal('Confirm bulk deletion');panel.append(node('p',`Delete ${chosen.length} matching comment(s) from this project? Their audit history is retained.`),control('delete','Confirm bulk deletion',local(()=>removeNotes(chosen,version))));
+  });panel.append(apply);
+  if(!deleting)panel.append(control('refresh','Clear filters',()=>{criteria=blankCriteria();dialog.close();renderComments();}));
+  function update(){q.scope=scope.value;q.authors=checks.filter(i=>i.checked).map(i=>i.value);q.from=from.value;q.to=to.value;const valid=!q.from||!q.to||q.from<=q.to;
+    const result=valid?available.filter(c=>matches(c,q)&&(deleting?limited(q):!c.anchor||(c.file===file&&c.range&&drafts[file]?.ops.reduce(moveAnchor,c.range)))).sort(compare):[];
+    ids=result.map(c=>c.id);summary.textContent=valid?`${ids.length} matching comment(s)`:'Start date must not follow end date.';apply.disabled=!valid||(deleting&&!ids.length);
+    preview.replaceChildren(...result.map(c=>{const el=node('p',`${c.anchor?'Local':'Global'} · ${c.time.slice(0,10)} · ${c.actor.name}: ${c.text}`);el.style.borderLeftColor=actorColor(identity(c.actor));return el;}));
+  }
+  for(const input of [scope,...checks,from,to])input.oninput=update;update();
 }
-bind('manageComments',bulkDialog);
+bind('manageComments',()=>criteriaDialog(true));bind('filterComments',()=>criteriaDialog(false));
