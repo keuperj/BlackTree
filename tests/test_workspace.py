@@ -223,6 +223,23 @@ def test_revert_revision(client):
     assert revert(1,version+3).status_code==404
 
 
+def test_save_selected_diff_changes(client):
+    def post(endpoint,**d): return client.post('/api/'+endpoint,json=d)
+    pid=post('create',name='Picks').json()['id'];args=dict(project=pid,file='parts.tex')
+    def edit(rev,text,end=0):post('edit_file',**args,revision=rev,ops=[dict(start=0,end=end,text=text)]).raise_for_status()
+    src='old🙂\nkeep\nremove\nlast\n';target='new🙂\nkeep\nlast\nadded';edit(0,src);edit(1,target,len(src));edit(2,'latest',len(target))
+    req=dict(**args,revision=2,from_revision=1);changes=post('file_revision',**req,interactive=True).json()['changes'];assert len(changes)==3
+    version=len(s.ws.load(pid)['events']);save=lambda picks,v:post('save_picks',**req,picks=picks,version=v)
+    for ids in [[],[3],[0,0],[True]]: assert save(ids,version).status_code==400
+    assert save([0],version-1).status_code==409
+    old=post('file_revision',**args,revision=1).json();new=post('file_revision',**args,revision=2).json()
+    result=save([0,2],version).json();doc=result['files']['parts.tex'];assert doc['text']=='old🙂\nkeep\nlast\n' and doc['revision']==4
+    assert [s['event'] for s in doc['spans']]==[old['spans'][0]['event'],new['spans'][0]['event']]
+    assert post('file_revision',**args,revision=4).json()==doc and post('file_revision',**args,revision=3).json()['text']=='latest'
+    assert result['events'][-1]['picks']==dict(source=1,target=2,changes=[0,2])
+    post('user',id='71');s.sessions['other']=(time.time()+60,'71');client.cookies.set('__Host-session','other');assert save([0],version+1).status_code==404
+
+
 def test_project_tree(client):
     pid=client.post('/api/create',json={'name':'Tree'}).json()['id']
     def tree(action,path,**extra):

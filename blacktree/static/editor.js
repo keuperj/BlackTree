@@ -38,7 +38,7 @@ function lineIndicator(i,weight,count){
 }
 function paintEditor(){
   const visible=$('inspectPanel').hidden;show('colorLegend',visible&&authorship);$('colorMode').setAttribute('aria-pressed',String(authorship));$('colorMode').disabled=!visible;if(!visible)return;
-  const d=drafts[file],lines=d.value.split('\n'),spans=d.spans,actors=new Map(),paint=document.createDocumentFragment(),rows=document.createDocumentFragment();
+  const d=revisionSession?.doc??drafts[file],lines=(d.value??d.text).split('\n'),spans=d.spans,actors=new Map(),paint=document.createDocumentFragment(),rows=document.createDocumentFragment();
   const draft={actor:overview.user,human_percent:100};let offset=0,index=0;
   for(let i=0;i<lines.length;i++){
     const line=lines[i],chars=Array.from(line),end=offset+chars.length;let weight=0,count=0;
@@ -58,6 +58,7 @@ function paintEditor(){
 bind('colorMode',()=>{authorship=!authorship;paintEditor();});
 ed.addEventListener('blur',()=>{escapeTab=false;});
 ed.addEventListener('keydown',e=>{
+  if(ed.readOnly)return;
   if(e.key==='Escape'){escapeTab=true;return;}if(e.key!=='Tab'){escapeTab=false;return;}
   if(escapeTab||e.ctrlKey||e.altKey||e.metaKey){escapeTab=false;return;}e.preventDefault();
   const d=drafts[file],text=ed.value,a=ed.selectionStart,b=ed.selectionEnd,dir=ed.selectionDirection;

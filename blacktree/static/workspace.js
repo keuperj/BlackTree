@@ -55,14 +55,15 @@ new ResizeObserver(applyLayout).observe(panes);
 
 let revisionSession=null;
 function renderRevisionMode(){const h=revisionSession,active=!!h;
-  ed.readOnly=active;$('save').disabled=active;$('inspect').disabled=active;
-  $('rev').classList.toggle('historical',active);show('returnLatest',active);show('revisionSource',active);
+  ed.readOnly=active;$('save').disabled=active;$('inspect').disabled=!!h?.diff;
+  $('rev').classList.toggle('historical',active);show('returnLatest',active);show('revisionSource',!!h?.diff);show('savePicks',!!h?.diff);
   show('revertRevision',active&&h.to<p.files[file].revision);if(!active)return false;
-  show('inspectPanel',false);show('codeView',false);show('colorLegend',false);show('selectionComment',false);$('colorMode').disabled=true;
   $('rev').textContent=(h.diff?`Diff r${h.from} → r${h.to}`:`Revision ${h.to}`)+' · read-only';
+  if(!h.diff)return false;
+  show('inspectPanel',false);show('codeView',false);show('colorLegend',false);show('selectionComment',false);$('colorMode').disabled=true;
   return true;
 }
-function resumeEditing(){revisionSession=null;show('inspectPanel',false);render();ed.focus();}
+function resumeEditing(){revisionSession=null;ed.value=drafts[file].value;show('inspectPanel',false);render();ed.focus();}
 bind('returnLatest',resumeEditing);
 bind('rev',()=>{
   const project=p.id,path=file,edits=fileHistory().filter(e=>e.action==='edit').reverse();
@@ -75,12 +76,11 @@ bind('rev',()=>{
   function labels(){const diff=mode.value==='diff';from.parentNode.hidden=!diff;to.parentNode.firstChild.textContent=diff?'To revision':'View revision';}mode.onchange=labels;labels();
   const open=button('Open in editor',local(async()=>{
     const h={to:Number(to.value),from:Number(from.value),diff:mode.value==='diff',version:p.events.length};open.disabled=true;
-    try{const result=await api('file_revision',{project,file:path,revision:h.to,...(h.diff?{from_revision:h.from}:{})});
+    try{const result=await api('file_revision',{project,file:path,revision:h.to,...(h.diff?{from_revision:h.from,interactive:true}:{})});
       if(!dialog.open||!open.isConnected||project!==p.id||path!==file)return;
-      revisionSession=h;const output=$('revisionSource');output.replaceChildren();
-      if(h.diff&&result.diff){for(const line of result.diff.match(/[^\n]*\n|[^\n]+$/g)){const span=node('span',line);if(line[0]==='+')span.className='diff-add';else if(line[0]==='-')span.className='diff-remove';output.append(span);}}
-      else output.textContent=h.diff?'No differences.':result.text;
-      dialog.close();render();output.scrollTop=output.scrollLeft=0;output.focus();
+      revisionSession=h;show('inspectPanel',false);
+      if(h.diff){h.changes=result.changes;h.target=result.target;h.picks=new Set();drawPickDiff(h);}else{h.doc=result;ed.value=result.text;}
+      dialog.close();render();const output=h.diff?$('revisionSource'):ed;output.scrollTop=output.scrollLeft=0;output.focus();
     }finally{open.disabled=false;}
   }));panel.append(open);
 });
@@ -93,4 +93,26 @@ bind('revertRevision',()=>{
       if(project!==p?.id||$('work').hidden)return;p=next;delete drafts[path];if(dialog.open&&confirm.isConnected)dialog.close();select(file);ed.focus();$('status').textContent=`Restored revision ${h.to} as revision ${next.files[path].revision}.`;
     }finally{confirm.disabled=false;}
   }));panel.append(confirm);
+});
+
+function drawPickDiff(h){const out=$('revisionSource');out.replaceChildren();const save=$('savePicks');
+  function update(){save.disabled=!h.picks.size;save.textContent=`Save picks (${h.picks.size})`;}
+  update();if(!h.changes.length){out.textContent='No differences.';return;}
+  out.append(node('p',`Select changes to undo in target r${h.to}. Unselected changes stay as shown.`));
+  h.changes.forEach((c,i)=>{const box=node('section',''),head=node('header','');box.className='pick-block';
+    const pick=control('undo',`Undo change ${i+1}`,()=>{if(h.picks.has(i))h.picks.delete(i);else h.picks.add(i);const on=h.picks.has(i);pick.setAttribute('aria-pressed',String(on));box.classList.toggle('picked',on);update();});
+    pick.setAttribute('aria-pressed','false');head.append(pick,node('strong',`Change ${i+1} · r${h.from} line ${c.source_line} → r${h.to} line ${c.target_line}`));box.append(head);
+    for(const [text,sign,kind] of [[c.before,'−','diff-remove'],[c.after,'+','diff-add']]){if(!text)continue;const block=node('pre',text.replace(/[^\n]*\n|[^\n]+$/g,line=>sign+' '+line));block.className=kind;box.append(block);}out.append(box);
+  });
+}
+workspaceIcons.undo='M9 4 3 10l6 6 M3 10h11a6 6 0 0 1 6 6v3';
+bind('savePicks',()=>{const h=revisionSession;if(!h?.picks.size)return;const project=p.id,path=file,ids=[...h.picks].sort((a,b)=>a-b);
+  const target=Array.from(h.target),parts=[];let pos=0;for(const i of ids){const c=h.changes[i];parts.push(target.slice(pos,c.b).join(''),c.before);pos=c.end_b;}parts.push(target.slice(pos).join(''));
+  modal('Save selected changes?');panel.append(node('p',`Undo ${ids.length} change(s) in target r${h.to} and save the result as a new revision of ${path}.`));
+  if(h.to!==p.files[path].revision)panel.append(node('p',`The target is older than the current revision (r${p.files[path].revision}). Later edits are not included in this result. Earlier revisions remain available.`));
+  if(drafts[path].ops.length)panel.append(node('p','Unsaved edits to this file will be discarded. Other drafts are kept.'));
+  const preview=node('pre',parts.join(''));preview.className='pick-preview';panel.append(node('h3','Resulting source'),preview);
+  const commit=button('Confirm save picks',local(async()=>{commit.disabled=true;try{const next=await api('save_picks',{project,file:path,revision:h.to,from_revision:h.from,picks:ids,version:h.version});
+    if(p.id!==project||$('work').hidden)return;p=next;delete drafts[path];if(dialog.open&&commit.isConnected)dialog.close();select(file);ed.focus();$('status').textContent=`Saved picks as revision ${next.files[path].revision}.`;
+  }finally{commit.disabled=false;}}));panel.append(commit);
 });

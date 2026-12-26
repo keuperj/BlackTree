@@ -268,12 +268,25 @@ def revert_revision(p,d,who):
     current=p['files'][path];target=d['revision']
     require(d.get('version')==len(p['events']),'Project changed. Refresh and review the revision before reverting.',409)
     require(type(target) is int and 1<=target<current['revision'],'Choose a prior revision')
-    doc=dict(text='',revision=0,spans=[])
+    doc=revision_docs(p,path,[target])[target]
+    write_restored(p,path,doc,who)
+
+
+def revision_docs(p,path,wanted):
+    require(path in p['files'],'File not found',404)
+    require(all(type(r) is int and 1<=r<=p['files'][path]['revision'] for r in wanted),'Unknown file revision')
+    docs={};doc=dict(text='',revision=0,spans=[])
     for index,event in revision_edits(p,path):
         doc=splice(doc,event['ops'],index)
         if 'restored_spans' in event: doc['spans']=event['restored_spans']
-        if doc['revision']==target: break
-    require(doc['revision']==target,'Revision history incomplete',409)
+        if doc['revision'] in wanted: docs[doc['revision']]=doc
+        if doc['revision']==max(wanted): break
+    require(all(r in docs for r in wanted),'Revision history incomplete',409)
+    return docs
+
+
+def write_restored(p,path,doc,who):
+    current=p['files'][path]
     # Keep common edges intact for comment anchors. Attribute the restored text
     # to its historical contributors, not to the user who clicked Revert.
     old,new=current['text'],doc['text'];start=0;a=len(old);b=len(new)
@@ -283,22 +296,48 @@ def revert_revision(p,d,who):
 
 
 def revision_view(p,d):
-    path=d['file'];require(path in p['files'],'File not found',404)
-    current=p['files'][path]['revision'];target=d['revision'];base=d.get('from_revision')
-    wanted=[target] if base is None else [target,base]
-    require(all(type(r) is int and 1<=r<=current for r in wanted),'Unknown file revision')
-    edits=revision_edits(p,path)
-    snapshots={};text=''
-    for _,event in edits:
-        for op in event['ops']: text=text[:op['start']]+op['text']+text[op['end']:]
-        rev=event['base']+1
-        if rev in wanted: snapshots[rev]=text
-        if rev==max(wanted): break
-    require(all(r in snapshots for r in wanted),'Revision history incomplete',409)
-    if base is None: return dict(text=snapshots[target])
+    path=d['file'];target=d['revision'];base=d.get('from_revision')
+    docs=revision_docs(p,path,[target] if base is None else [target,base])
+    if base is None: return docs[target]
+    snapshots={r:doc['text'] for r,doc in docs.items()}
+    if d.get('interactive'): return dict(changes=revision_changes(snapshots[base],snapshots[target]),target=snapshots[target])
     lines=difflib.unified_diff(snapshots[base].splitlines(True),snapshots[target].splitlines(True),
                                fromfile=f'Revision {base}',tofile=f'Revision {target}')
     return dict(diff=''.join(line if line.endswith('\n') else line+'\n\\ No newline at end of file\n' for line in lines))
+
+
+def revision_changes(source,target):
+    from itertools import accumulate
+    a=source.splitlines(True);b=target.splitlines(True)
+    apos=list(accumulate(map(len,a),initial=0));bpos=list(accumulate(map(len,b),initial=0))
+    return [dict(a=apos[i],end_a=apos[j],b=bpos[k],end_b=bpos[l],before=''.join(a[i:j]),after=''.join(b[k:l]),
+                 source_line=i+1,target_line=k+1) for tag,i,j,k,l in difflib.SequenceMatcher(None,a,b).get_opcodes() if tag!='equal']
+
+
+def save_picks(p,d,who):
+    require(d.get('version')==len(p['events']),'Project changed. Refresh and review the diff before saving.',409)
+    path=d['file'];base=d['from_revision'];target=d['revision'];docs=revision_docs(p,path,[base,target]);a,b=docs[base],docs[target]
+    changes=revision_changes(a['text'],b['text']);ids=d.get('picks')
+    require(isinstance(ids,list) and ids and all(type(i) is int and 0<=i<len(changes) for i in ids) and len(ids)==len(set(ids)),'Invalid change selection')
+    # Assemble forward-only slices from the two snapshots, preserving event IDs.
+    spans=[];parts=[];length=0;cursors=[0,0]
+    def append(doc,side,start,end):
+        nonlocal length
+        if start==end: return
+        parts.append(doc['text'][start:end]);runs=doc['spans'];i=cursors[side]
+        while i<len(runs) and runs[i]['end']<=start: i+=1
+        while i<len(runs) and runs[i]['start']<end:
+            run=runs[i];stop=length+min(run['end'],end)-start
+            if spans and spans[-1]['event']==run['event']: spans[-1]['end']=stop
+            else: spans.append(dict(start=length+max(run['start'],start)-start,end=stop,event=run['event']))
+            if run['end']>end: break
+            i+=1
+        cursors[side]=i;length+=end-start
+    pos=0
+    for i in sorted(ids):
+        c=changes[i];append(b,1,pos,c['b']);append(a,0,c['a'],c['end_a']);pos=c['end_b']
+    append(b,1,pos,len(b['text']))
+    write_restored(p,path,dict(text=''.join(parts),spans=spans,revision=target,picks=dict(source=base,target=target,changes=sorted(ids))),who)
 
 
 def browser(req, name, d):
@@ -322,10 +361,11 @@ def browser(req, name, d):
         if name == 'overview':
             colors={i:account_color(a,i) for i in (a['users'] if uid==admin else [uid])}
             return dict(user=who, login=a['users'][uid], profile=a.get('profiles',{}).get(uid,{}), admin=uid==admin, users=a['users'] if uid==admin else {}, colors=colors,suggested_color=suggest_color(list(colors.values())),projects=projects(who), keys=[v for v in a['keys'].values() if v['owner']==uid])
-        if name in ('read_project','tree','revert_revision'):
+        if name in ('read_project','tree','revert_revision','save_picks'):
             p=project(d['project'],who)
             if name=='tree': p=ws.tree(p,d,who)
             elif name=='revert_revision': revert_revision(p,d,who)
+            elif name=='save_picks': save_picks(p,d,who)
             return {**p,'display_colors':project_colors(p,a)}
         if name == 'logout':
             sessions.pop(req.cookies['__Host-session'], None)

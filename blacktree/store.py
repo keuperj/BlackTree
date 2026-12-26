@@ -179,7 +179,9 @@ class Workspace:
         new = splice(doc, data['ops'], len(p['events']))
         if restored is not None:
             new['spans']=restored['spans']
-            event.update(restored_revision=restored['revision'],restored_spans=new['spans'])
+            event['restored_spans']=new['spans']
+            if 'picks' in restored: event['picks']=restored['picks']
+            else: event['restored_revision']=restored['revision']
         path = self.repo(p['id']) / 'source' / f
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(new['text'], encoding='utf8')

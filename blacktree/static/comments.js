@@ -42,7 +42,7 @@ function markPassage(range){const paint=$('paint');for(const m of paint.querySel
 function renderComments(){if(!p)return;commentIndex();refreshCommentPositions();}
 function refreshCommentPositions(){if(!p)return;commentIndex();if($('commentsPanel').hidden){markPassage(null);return;}
   const d=drafts[file],starts=[0];let i=0;for(const ch of d?.value||''){i++;if(ch==='\n')starts.push(i);}
-  positioned=[];const globals=[];for(const c of notes){if(!matches(c,criteria))continue;if(!c.anchor){globals.push(c);continue;}if(!d||!c.range||c.file!==file)continue;
+  positioned=[];const globals=[];for(const c of notes){if(!matches(c,criteria))continue;if(!c.anchor){globals.push(c);continue;}if(revisionSession||!d||!c.range||c.file!==file)continue;
     const r=d.ops.reduce(moveAnchor,c.range);if(!r)continue;let l=0,h=starts.length;while(l+1<h){const mid=(l+h)>>1;if(starts[mid]<=r.start)l=mid;else h=mid;}positioned.push({c,line:l,r});}
   positioned.sort((a,b)=>a.line-b.line||compare(a.c,b.c));if(!globals.some(c=>c.id===selectedNote)&&!positioned.some(x=>x.c.id===selectedNote))selectedNote=null;
   $('comments').replaceChildren(...globals.sort(compare).map(c=>card(c,null)));$('railMarks').replaceChildren(...positioned.map(x=>card(x.c,x.line)));
@@ -60,7 +60,7 @@ function syncColumn(){if(!positioned.length||!syncPoints.length||$('commentsPane
   for(const next of syncPoints.slice(1)){if(next[0]>y){target=last[1]+(y-last[0])*(next[1]-last[1])/(next[0]-last[0]);break;}last=next;target=last[1]+y-last[0];}$('commentRail').scrollTop=target;
 }
 function scheduleRail(){if(!railFrame)railFrame=requestAnimationFrame(()=>{railFrame=0;selectionButton();});}
-function selectionButton(){const b=$('selectionComment');if(!file||!p||$('work').hidden||$('codeView').hidden||ed.selectionStart===ed.selectionEnd||![ed,b].includes(document.activeElement)){b.hidden=true;return;}
+function selectionButton(){const b=$('selectionComment');if(revisionSession||!file||!p||$('work').hidden||$('codeView').hidden||ed.selectionStart===ed.selectionEnd||![ed,b].includes(document.activeElement)){b.hidden=true;return;}
   const at=ed.selectionDirection==='backward'?ed.selectionStart:ed.selectionEnd,style=getComputedStyle(ed),lh=parseFloat(style.lineHeight),prefix=ed.value.slice(0,at),line=prefix.split('\n').length-1;
   const y=line*lh+parseFloat(style.paddingTop)-ed.scrollTop;if(y+lh<0||y>=ed.clientHeight){b.hidden=true;return;}b.hidden=false;
   b.style.top=clamp(y+lh,0,Math.max(0,ed.clientHeight-b.offsetHeight))+'px';b.style.right='1rem';
@@ -69,7 +69,7 @@ for(const name of ['scroll','select','selectionchange','pointerup','keyup'])ed.a
 document.addEventListener('selectionchange',scheduleRail);document.addEventListener('focusin',scheduleRail);new ResizeObserver(scheduleRail).observe($('commentRail'));
 ed.addEventListener('scroll',syncColumn);new ResizeObserver(queueLayout).observe($('commentRail'));
 for(const [id,mode] of [['sortAuthor','author'],['sortTime','time']])bind(id,()=>{sortBy=mode;$('sortAuthor').setAttribute('aria-pressed',String(mode==='author'));$('sortTime').setAttribute('aria-pressed',String(mode==='time'));renderComments();});
-function commentDialog(){const f=file,id=p.id,d=drafts[f],selected=f&&!$('codeView').hidden&&ed.selectionStart!==ed.selectionEnd;
+function commentDialog(){const f=file,id=p.id,d=drafts[f],selected=!revisionSession&&f&&!$('codeView').hidden&&ed.selectionStart!==ed.selectionEnd;
   const anchor=selected?{start:codeLength(ed.value.slice(0,ed.selectionStart)),end:codeLength(ed.value.slice(0,ed.selectionEnd))}:null;
   modal(anchor?'Comment on selected text':'Add global comment');
   panel.append(node('p',anchor?`${f} · “${ed.value.slice(ed.selectionStart,ed.selectionEnd).slice(0,150)}”`:'This comment applies to the whole project.'));
