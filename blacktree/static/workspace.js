@@ -3,7 +3,7 @@ const workspaceIcons={refresh:'M20 6v5h-5 M20 11a8 8 0 1 0-2 7',folder:'M2 6h7l2
 let opening=0, previewRequest=null, historyRequest=0;
 function clearPreview(){
   previewRequest?.abort();previewRequest=null;$('pdf').removeAttribute('src');
-  if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=null;$('compile').disabled=false;
+  if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=null;$('compileState').textContent='';$('compile').disabled=false;
 }
 function leaveWorkspace(){opening++;historyRequest++;clearPreview();show('projectHeading',false);}
 async function compilePreview(){
@@ -13,7 +13,7 @@ async function compilePreview(){
     const r=await fetch('/preview/'+p.id,{method:'POST',signal:task.signal});
     if(!r.ok)throw Error((await r.json()).error||'Compilation failed');
     const blob=await r.blob();if(previewRequest!==task)return;
-    if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(blob);$('pdf').src=pdfURL;$('compileState').textContent='Compiled from saved files.';
+    if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(blob);$('pdf').src=pdfURL;$('compileState').textContent='';
   }catch(e){if(previewRequest===task)$('compileState').textContent=e.message;}
   finally{if(previewRequest===task){previewRequest=null;$('compile').disabled=false;}}
 }
