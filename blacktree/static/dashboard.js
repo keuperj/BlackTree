@@ -18,18 +18,22 @@ function fieldForm(parent,title,kind,submit,limit=120,actionLabel=title){
   const b=decorate(node('button',''),kind,actionLabel);f.className='inline-action';f.append(label,b);parent.append(f);
   f.onsubmit=e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;local(async()=>{try{await submit(i.value);}finally{b.disabled=false;}})();};return i;
 }
-function usernameForm(submit){
+function colorPicker(title,value){const input=node('input','');input.type='color';input.value=value;input.title=title;input.setAttribute('aria-label',title);return input;}
+function usernameForm(submit,suggestion){
   const status=node('p','Enter the exact GitHub username. BlackTree checks GitHub when you add it.');status.setAttribute('role','status');panel.append(status);
-  fieldForm(panel,'GitHub username','add',async username=>{status.textContent='Checking GitHub…';try{await submit(username);}finally{status.textContent='';}},40,'Add GitHub user');
+  const color=colorPicker('New user color',suggestion),label=node('label','New user color');label.append(color);panel.append(label);
+  fieldForm(panel,'GitHub username','add',async username=>{status.textContent='Checking GitHub…';try{await submit(username,color.value);}finally{status.textContent='';}},40,'Add GitHub user');
 }
-function managementRow(text,remove){const r=node('div','');r.className='row';r.append(node('span',text));if(remove)r.append(control('delete','Remove '+text,local(remove)));panel.append(r);}
+function managementRow(text,remove){const r=node('div','');r.className='row';r.append(node('span',text));if(remove)r.append(control('delete','Remove '+text,local(remove)));panel.append(r);return r;}
 async function accessDialog(x,type){
-  const a=await api('access',{project:x.id});const members=type==='members';modal(`${members?'Project users':'Agent keys'} — ${x.name}`);
+  const members=type==='members',a=await api('access',{project:x.id,include_colors:members});modal(`${members?'Project users':'Agent keys'} — ${x.name}`);
   if(members){
-    managementRow(`${x.owner.name} · owner`);
-    for(const m of a.members)managementRow(`${m.name} · ${m.id}`,x.manage&&asyncRemoveMember(m));
+    panel.append(node('p','These contributor colors apply to this project.'));
+    for(const m of [x.owner,...a.members]){const isOwner=m.id===x.owner.id,r=managementRow(`${m.name} · ${isOwner?'owner':m.id}`,!isOwner&&x.manage&&asyncRemoveMember(m));
+      const color=colorPicker(`Project color for ${m.name}`,a.colors[m.id]);color.disabled=!x.manage;r.append(color);
+      if(x.manage)r.append(control('save',`Save color for ${m.name}`,local(async()=>{await api('member_color',{project:x.id,id:m.id,color:color.value});await accessDialog(x,type);})));}
     function asyncRemoveMember(m){return async()=>{if(confirm(`Remove ${m.name} and revoke their keys for this project?`)){await api('member',{project:x.id,id:m.id,remove:true});await accessDialog(x,type);}};}
-    if(x.manage)usernameForm(async username=>{await api('member',{project:x.id,username});await accessDialog(x,type);});
+    if(x.manage)usernameForm(async (username,color)=>{await api('member',{project:x.id,username,color});await accessDialog(x,type);},a.suggested_color);
   }else{
     panel.append(node('p',x.manage?'Keys for this project. New keys belong to you.':'Your keys for this project.'));
     for(const k of a.keys)managementRow(`${k.name} · owner ${k.owner}`,async()=>{if(confirm(`Revoke ${k.name}?`)){await api('revoke',{project:x.id,id:k.id});await accessDialog(x,type);}});
@@ -42,15 +46,17 @@ function renderProjects(){
   const rows=[...overview.projects];if(overview.profile.sort==='name')rows.sort((a,b)=>a.name.localeCompare(b.name));
   $('projects').replaceChildren();for(const x of rows){const tr=node('tr',''),td=node('td',''),bar=node('div','');bar.className='actions';
     bar.append(control('open',`Open ${x.name}`,()=>openProject(x.id)),control('members',`Manage users for ${x.name}`,()=>accessDialog(x,'members')),control('keys',`Manage agent keys for ${x.name}`,()=>accessDialog(x,'keys')));
-    bar.append(control('clone',`Clone ${x.name}`,()=>cloneDialog(x)));if(x.manage)bar.append(control('delete',`Delete ${x.name}`,()=>deleteDialog(x)));td.append(bar);
+    bar.append(control('clone',`Clone ${x.name}`,()=>cloneDialog(x)));if(x.manage)bar.append(control('rename',`Rename ${x.name}`,()=>renameDialog(x)),control('delete',`Delete ${x.name}`,()=>deleteDialog(x)));td.append(bar);
     const time=node('time',new Date(x.last_edit).toLocaleString());time.dateTime=x.last_edit;const date=node('td','');date.append(time);
     tr.append(node('td',x.name),node('td',x.owner.name),date,td);$('projects').append(tr);
   }
   if(!rows.length){const td=node('td','No projects yet. Use the plus icon to create one.');td.colSpan=4;const tr=node('tr','');tr.append(td);$('projects').append(tr);}
 }
+function renameDialog(x){modal('Rename project');const input=fieldForm(panel,'Project name','save',async name=>{await api('rename_project',{project:x.id,name});dialog.close();await landing();},120,'Save project name');input.value=x.name;input.focus();input.select();}
 function renderSettings(){const settings=overview.profile; $('verified').textContent=`Verified GitHub account: ${overview.login} · ${overview.user.id}`;
   $('contact').value=settings.github_id??overview.user.id;$('display').value=settings.display_name??'';$('sort').value=settings.sort||'recent';
   $('users').replaceChildren();for(const [id,name] of Object.entries(overview.users))row('users',`${name} · ${id}`,id!==overview.user.id&&control('delete',`Remove workspace member ${name}`,async()=>{if(confirm(`Remove ${name} from the workspace and revoke their keys?`)){await api('user',{id,remove:true});await landing();}}));
+  for(const [i,[id,name]] of Object.entries(overview.users).entries()){const color=colorPicker(`Workspace color for ${name}`,overview.colors[id]);$('users').children[i].append(color,control('save',`Save workspace color for ${name}`,async()=>{await api('user_color',{id,color:color.value});await landing();}));}
 }
 async function landing(){if(dirty()&&!confirm('Discard all unsaved edits?'))return;drafts={};leaveWorkspace();const settings=location.pathname==='/settings';show('work',false);show('landing',!settings);show('settingsPage',settings);show('home',settings);
   try{overview=await api('overview');}catch(e){if(e.status!==401)throw e;overview=null;}
@@ -61,6 +67,6 @@ async function landing(){if(dirty()&&!confirm('Discard all unsaved edits?'))retu
 bind('home',()=>location.pathname==='/settings'?location.assign('/'):landing());
 bind('logout',async()=>{if(dirty()&&!confirm('Discard drafts and sign out?'))return;await api('logout');drafts={};location.assign('/');});
 bind('create',()=>{modal('Create project');fieldForm(panel,'Project name','add',async name=>{const {id}=await api('create',{name});dialog.close();await openProject(id);});});
-bind('invite',()=>{modal('Invite workspace member');usernameForm(async username=>{await api('user',{username});dialog.close();await landing();});});
+bind('invite',()=>{modal('Invite workspace member');usernameForm(async (username,color)=>{await api('user',{username,color});dialog.close();await landing();},overview.suggested_color);});
 $('profileForm').onsubmit=e=>{e.preventDefault();action(async()=>{await api('settings',{github_id:$('contact').value,display_name:$('display').value,sort:$('sort').value});await landing();$('status').textContent='Settings saved.';})();};
 action(landing)();

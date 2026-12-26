@@ -1,4 +1,5 @@
 import base64
+import colorsys
 import hashlib
 import json
 import os
@@ -32,6 +33,37 @@ compiler = Compiler()
 def accounts():
     path = home/'accounts.json'
     return json.loads(path.read_text()) if path.exists() else dict(users={}, keys={}, events=[])
+
+
+def user_color(value):
+    require(isinstance(value,str) and re.fullmatch(r'#[0-9a-fA-F]{6}',value), 'Choose a six-digit hex color')
+    return value.lower()
+
+
+def account_color(a, uid):
+    saved=a.get('colors',{}).get(uid)
+    if saved: return saved
+    # Match the existing human contributor hue for accounts without a preference.
+    h=0
+    for ch in 'human:'+uid: h=(31*h+ord(ch)) & 0xffffffff
+    return '#%02x%02x%02x' % tuple(round(c*255) for c in colorsys.hls_to_rgb(h%360/360,.32,.68))
+
+
+def suggest_color(used):
+    def rgb(value): return tuple(int(value[i:i+2],16) for i in (1,3,5))
+    existing=[rgb(c) for c in set(used)]
+    palette=['#236ba5','#ad452d','#19704b','#8148a3','#906321','#a23772','#197780','#5556aa']
+    if all(c in used for c in palette):
+        palette.extend('#%02x%02x%02x' % tuple(round(x*255) for x in colorsys.hls_to_rgb(h/360,.34,.65)) for h in range(360))
+    def separation(c):
+        candidate=rgb(c)
+        return min((sum((x-y)**2 for x,y in zip(candidate,v)) for v in existing),default=0)
+    return max(palette,key=separation)
+
+
+def project_colors(p,a):
+    ids={owner(p)['id'],*p.get('members',[])} | {e['actor']['id'] for e in p['events'] if e['actor']['kind']=='human'}
+    return {i:p.get('user_colors',{}).get(i,account_color(a,i)) for i in ids}
 
 
 def audit(a, who, action, target):
@@ -232,7 +264,12 @@ def browser(req, name, d):
         who = human(req, a)
         uid = who['id']
         if name == 'overview':
-            return dict(user=who, login=a['users'][uid], profile=a.get('profiles',{}).get(uid,{}), admin=uid==admin, users=a['users'] if uid==admin else {}, projects=projects(who), keys=[v for v in a['keys'].values() if v['owner']==uid])
+            colors={i:account_color(a,i) for i in (a['users'] if uid==admin else [uid])}
+            return dict(user=who, login=a['users'][uid], profile=a.get('profiles',{}).get(uid,{}), admin=uid==admin, users=a['users'] if uid==admin else {}, colors=colors,suggested_color=suggest_color(list(colors.values())),projects=projects(who), keys=[v for v in a['keys'].values() if v['owner']==uid])
+        if name in ('read_project','tree'):
+            p=project(d['project'],who)
+            if name=='tree': p=ws.tree(p,d,who)
+            return {**p,'display_colors':project_colors(p,a)}
         if name == 'logout':
             sessions.pop(req.cookies['__Host-session'], None)
             audit(a, uid, 'logout', uid)
@@ -245,20 +282,29 @@ def browser(req, name, d):
                 for k,v in list(sessions.items()):
                     if v[1]==target: sessions.pop(k,None)
             else:
+                if target not in a['users']:
+                    a.setdefault('colors',{})[target]=user_color(d['color']) if 'color' in d else suggest_color([account_color(a,i) for i in a['users']])
                 if verified: a['users'][target]=verified
                 else: a['users'].setdefault(target,'Invited')
             audit(a,uid,'remove user' if d.get('remove') else 'invite user',target)
+        elif name=='user_color':
+            target=d['id'];require(uid==admin or uid==target,'Administrator required',403)
+            require(target in a['users'],'Unknown account');a.setdefault('colors',{})[target]=user_color(d.get('color'))
+            audit(a,uid,'change user color',target)
         elif name == 'settings':
             github=d['github_id'].strip(); display=d['display_name'].strip(); sort=d['sort']
             require(not github or re.fullmatch('[1-9][0-9]{0,19}',github),'Enter a numeric GitHub contact ID')
             require(len(display)<=80 and sort in ('recent','name'),'Invalid profile settings')
             a.setdefault('profiles',{})[uid]=dict(github_id=github,display_name=display,sort=sort)
             audit(a,uid,'update profile',uid)
-        elif name in ('access','member','delete_project','new_key','revoke'):
+        elif name in ('access','member','rename_project','member_color','delete_project','new_key','revoke'):
             p=project(d['project'],who); pid=p['id']; manage=manager(p,uid)
             if name=='access':
+                appearance={}
+                if d.get('include_colors'):
+                    colors=project_colors(p,a);appearance=dict(colors=colors,suggested_color=suggest_color(list(colors.values())))
                 return dict(members=[dict(id=k,name=a['users'].get(k,k)) for k in p.get('members',[])],
-                            keys=[v for v in a['keys'].values() if v.get('project')==pid and (manage or v['owner']==uid)])
+                            keys=[v for v in a['keys'].values() if v.get('project')==pid and (manage or v['owner']==uid)],**appearance)
             if name=='member':
                 require(manage,'Owner or administrator required',403)
                 target=d['id']; members=p.setdefault('members',[])
@@ -268,15 +314,27 @@ def browser(req, name, d):
                     a['keys']={k:v for k,v in a['keys'].items() if not (v.get('project')==pid and v['owner']==target)}
                     audit(a,uid,'remove project member and keys',dict(project=pid,user=target))
                 else:
+                    if 'color' in d: color=user_color(d['color'])
                     if verified and uid==admin and target not in a['users']:
+                        a.setdefault('colors',{})[target]=color if 'color' in d else suggest_color([account_color(a,i) for i in a['users']])
                         a['users'][target]=verified
                         audit(a,uid,'invite user',target)
                     require(target in a['users'],'Ask the administrator to invite that GitHub ID to the workspace first')
                     require(target not in members,'Already a member'); members.append(target)
+                    if 'color' in d: p.setdefault('user_colors',{})[target]=color
                     if verified and a['users'][target]!=verified:
                         a['users'][target]=verified
                         audit(a,uid,'verify GitHub username',target)
                 ws.persist(p,dict(action='remove member' if d.get('remove') else 'add member',actor=who,target=target))
+            elif name=='member_color':
+                require(manage,'Owner or administrator required',403);target=d['id']
+                require(target in [owner(p)['id'],*p.get('members',[])],'Not a project user')
+                color=user_color(d.get('color'));p.setdefault('user_colors',{})[target]=color
+                ws.persist(p,dict(action='change member color',actor=who,target=target,color=color))
+            elif name=='rename_project':
+                require(manage,'Owner or administrator required',403)
+                old=p['name'];p['name']=label(d['name'])
+                if old!=p['name']: ws.persist(p,dict(action='rename project',actor=who,previous=old,name=p['name']))
             elif name=='delete_project':
                 require(manage,'Owner or administrator required',403)
                 require(d.get('confirm')==p['name'],'Type the exact project name to confirm deletion')

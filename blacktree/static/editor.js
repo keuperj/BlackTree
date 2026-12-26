@@ -19,7 +19,7 @@ function syntax(line,dest){
   }dest.append(line.slice(pos));
 }
 function identity(a){return a.kind+':'+(a.id??a.name);}
-function actorColor(key){let h=0;for(const c of key)h=(Math.imul(h,31)+c.codePointAt(0))>>>0;return `hsl(${h%360} 68% 32%)`;}
+function actorColor(key){if(key.startsWith('human:')){const color=p?.display_colors?.[key.slice(6)]||overview?.colors?.[key.slice(6)];if(color)return color;}let h=0;for(const c of key)h=(Math.imul(h,31)+c.codePointAt(0))>>>0;return `hsl(${h%360} 68% 32%)`;}
 function legendFor(actors){
   const sig=JSON.stringify([...actors].map(([key,a])=>[key,a.name]));if(sig===choiceSignature)return;choiceSignature=sig;
   const items=[];for(const [key,a] of actors){const label=node('label',''),input=node('input','');input.type='checkbox';input.checked=!omitted.has(key);

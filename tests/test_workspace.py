@@ -124,6 +124,30 @@ def test_clone_project(client):
     assert s.ws.load(pid)==original and s.ws.git(pid,'rev-parse','HEAD').strip()==head
 
 
+def test_rename_and_contributor_colors(client):
+    def post(endpoint,**d): return client.post('/api/'+endpoint,json=d)
+    pid=post('create',name='Draft').json()['id'];other=post('create',name='Other').json()['id']
+    before=s.ws.load(pid)
+    assert post('rename_project',project=pid,name=' ').status_code==400
+    post('rename_project',project=pid,name='  Final draft  ').raise_for_status()
+    after=s.ws.load(pid)
+    assert after['name']=='Final draft' and after['files']==before['files'] and after['events'][:-1]==before['events']
+    info=post('overview').json();color=info['suggested_color'];assert color not in info['colors'].values()
+    post('user',id='71',color=color).raise_for_status()
+    for project in [pid,other]: post('member',project=project,id='71').raise_for_status()
+    post('member_color',project=pid,id='71',color='#123ABC').raise_for_status()
+    assert post('member_color',project=pid,id='71',color='red').status_code==400
+    assert post('member_color',project=pid,id='99',color=color).status_code==400
+    assert post('read_project',project=other).json()['display_colors']['71']==color
+    s.sessions['member']=(time.time()+60,'71');client.cookies.set('__Host-session','member')
+    assert post('rename_project',project=pid,name='Not allowed').status_code==403
+    assert post('member_color',project=pid,id='42',color=color).status_code==403
+    assert post('user_color',id='42',color=color).status_code==403
+    post('user_color',id='71',color='#881155').raise_for_status()
+    assert post('read_project',project=pid).json()['display_colors']['71']=='#123abc'
+    assert post('read_project',project=other).json()['display_colors']['71']=='#881155'
+
+
 def test_verified_usernames(client,monkeypatch):
     def post(endpoint,**d): return client.post('/api/'+endpoint,json=d)
     pid=post('create',name='Paper').json()['id']; lookups=[]
