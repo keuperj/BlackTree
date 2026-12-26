@@ -445,7 +445,10 @@ def workspace_action(req,name,d,identify):
         principal=dict(kind='human',id=uid,name=a.get('profiles',{}).get(uid,{}).get('display_name') or a['users'][uid])
         if name == 'overview':
             colors={i:account_color(a,i) for i in (a['users'] if uid==admin else [uid])}
-            return dict(user=who, login=a['users'][uid], profile=a.get('profiles',{}).get(uid,{}), admin=uid==admin, users=a['users'] if uid==admin else {}, colors=colors,suggested_color=suggest_color(list(colors.values())),projects=projects(who), keys=[v for v in a['keys'].values() if v['owner']==uid])
+            return dict(user=who, login=a['users'][uid], profile=a.get('profiles',{}).get(uid,{}), admin=uid==admin,
+                        default_permissions=a.get('default_permissions',RIGHTS[:3]),
+                        user_defaults=a.get('user_defaults',{}) if uid==admin else {},
+                        users=a['users'] if uid==admin else {}, colors=colors,suggested_color=suggest_color(list(colors.values())),projects=projects(who), keys=[v for v in a['keys'].values() if v['owner']==uid])
         if name in ('read_project','tree','revert_revision','save_picks'):
             p=project(d['project'],who,name)
             if name=='tree': p=ws.tree(p,d,who)
@@ -463,15 +466,33 @@ def workspace_action(req,name,d,identify):
         if name == 'logout':
             sessions.pop(req.cookies['__Host-session'], None)
             audit(a, who['id'], 'logout', uid)
+        elif name=='default_permissions':
+            require(uid==admin,'Administrator required',403)
+            target=d.get('id')
+            if target is not None:
+                require(target in a['users'] and target!=admin,'Choose a workspace member')
+                defaults=a.setdefault('user_defaults',{})
+                if d.get('inherit') is True:defaults.pop(target,None)
+                else:
+                    require('permissions' in d,'Choose permissions')
+                    defaults[target]=grant(d,RIGHTS)
+            else:
+                require('permissions' in d and not d.get('inherit'),'Choose workspace permissions')
+                a['default_permissions']=grant(d,RIGHTS)
+            audit(a,who['id'],'change default permissions',dict(user=target,permissions=d.get('permissions')))
         elif name == 'user':
             require(uid == admin, 'Administrator required', 403)
             target = d['id']; require(re.fullmatch('[1-9][0-9]{0,19}', target) and target != admin, 'Invalid user ID')
             if d.get('remove'):
                 a['users'].pop(target,None)
+                a.get('user_defaults',{}).pop(target,None)
                 a['keys'] = {k:v for k,v in a['keys'].items() if v['owner'] != target}
                 for k,v in list(sessions.items()):
                     if v[1]==target: sessions.pop(k,None)
             else:
+                if 'permissions' in d:
+                    require(target not in a['users'],'Already invited; edit defaults in Settings')
+                    a.setdefault('user_defaults',{})[target]=grant(d,RIGHTS)
                 if target not in a['users']:
                     a.setdefault('colors',{})[target]=user_color(d['color']) if 'color' in d else suggest_color([account_color(a,i) for i in a['users']])
                 if verified: a['users'][target]=verified
@@ -493,6 +514,7 @@ def workspace_action(req,name,d,identify):
                 appearance={}
                 if d.get('include_permissions'):
                     appearance.update(permissions=sorted(rights(p,who)),manage=manage,
+                        default_permissions=grant({},rights(p,who),a.get('default_permissions',RIGHTS[:3])),
                         member_permissions={k:sorted(member_rights(p,k)) for k in p.get('members',[])})
                 if d.get('include_colors'):
                     colors=project_colors(p,a);appearance.update(colors=colors,suggested_color=suggest_color(list(colors.values())))
@@ -522,7 +544,9 @@ def workspace_action(req,name,d,identify):
                     a['keys']={k:v for k,v in a['keys'].items() if not (v.get('project')==pid and v['owner']==target)}
                     audit(a,who['id'],'remove project member and keys',dict(project=pid,user=target))
                 else:
-                    selected=grant(d,rights(p,who),MEMBER_DEFAULT)
+                    fallback=RIGHTS[:3] if d.get('use_defaults') else MEMBER_DEFAULT
+                    defaults=a.get('user_defaults',{}).get(target,a.get('default_permissions',fallback))
+                    selected=grant(d,rights(p,who),defaults)
                     if 'color' in d: color=user_color(d['color'])
                     if verified and manage and uid==admin and target not in a['users']:
                         a.setdefault('colors',{})[target]=color if 'color' in d else suggest_color([account_color(a,i) for i in a['users']])

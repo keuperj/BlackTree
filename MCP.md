@@ -30,7 +30,8 @@ Example edit: `{"project":"<id>","file":"intro.tex","revision":0,"ops":[{"start"
 
 * `read` covers viewing, history and compilation. `write` controls file/tree edits and restores; dashboard clones require write. `comment` controls comments, replies and resolution subject to ownership checks.
 * `use_agent` allows `new_key` (including dependent keys); the human owner must also have this permission for any agent to access the project. `add_user` allows `member` by verified GitHub `username` within the workspace. Neither permits editing existing grants. You cannot delegate rights you lack.
-* Supply `permissions` on `member` or `new_key`, e.g. `["read","comment"]`. Omitting it retains compatibility defaults: read/write/comment for keys, plus use_agent for members, capped by the caller. An empty list suspends access. Revoking a parent key revokes dependent keys.
+* Supply `permissions` on `member` or `new_key`, e.g. `["read","comment"]`. Omitting it uses individual then workspace defaults for members, capped by the caller. With neither configured, legacy API requests retain read/write/comment/use_agent. Keys default to read/write/comment. An empty list suspends access. Revoking a parent key revokes dependent keys.
+* Admins can use `default_permissions` with `permissions` for workspace defaults, add `id` for a user override, or send `id` and `inherit:true` to reset. `user` accepts `permissions` for new invitations. Admin `overview` reports `default_permissions` and `user_defaults`. Existing memberships do not change.
 * Account-delegated managers may replace grants via `member_permissions` or `key_permissions` with `project`, target `id` and `permissions`. Project keys never inherit owner or administrator privileges.
 
 ### Delegated account tools

@@ -131,6 +131,31 @@ def test_agent_review_workflow(client):
     assert agent==human
 
 
+def test_permission_defaults(client):
+    def post(endpoint,**d):return client.post('/api/'+endpoint,json=d)
+    def api(endpoint,**d):
+        r=post(endpoint,**d);r.raise_for_status();return r.json()
+    pid=api('create',name='Paper')['id']
+    api('user',id='71',permissions=['read','comment']);api('user',id='72')
+    api('default_permissions',permissions=['read'])
+    assert api('overview')['user_defaults']=={'71':['read','comment']}
+    for uid in ('71','72'):api('member',project=pid,id=uid,use_defaults=True)
+    api('default_permissions',id='71',permissions=[])
+    api('default_permissions',permissions=['read','write'])
+    assert s.ws.load(pid)['member_permissions']=={'71':['read','comment'],'72':['read']}
+    other=api('create',name='Next')['id'];api('member',project=other,id='71')
+    assert s.ws.load(other)['member_permissions']['71']==[]
+    api('default_permissions',id='71',inherit=True)
+    api('member',project=other,id='71',remove=True);api('member',project=other,id='71')
+    assert s.ws.load(other)['member_permissions']['71']==['read','write']
+    api('member',project=other,id='72',permissions=['read'])
+    assert s.ws.load(other)['member_permissions']['72']==['read']
+    assert post('default_permissions',permissions=['write']).status_code==400
+    s.sessions['member']=(time.time()+60,'71');client.cookies.set('__Host-session','member')
+    assert post('default_permissions',permissions=['read']).status_code==403
+    assert post('default_permissions',id='71',permissions=['read']).status_code==403
+
+
 def test_fine_grained_member_rights(client,monkeypatch):
     def post(endpoint,**d):return client.post('/api/'+endpoint,json=d)
     pid=post('create',name='Paper').json()['id'];project=dict(project=pid)

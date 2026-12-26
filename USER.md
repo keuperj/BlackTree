@@ -49,7 +49,9 @@ Click the **revision button** to choose a saved revision or diff, then **Open in
 
 ## 6. Share, clone or delegate
 
-Open the people or key button on the dashboard. Choose permissions before adding a person or issuing a project key. The owner or workspace administrator can change existing permissions using the save button beside each group. Refresh after a change; the server checks rights on every request.
+Open the people or key button on the dashboard. Choose permissions before adding a person or issuing a project key. For existing members and keys, each checkbox change saves automatically. Wait for **Saved**; a failed change restores the last saved selection. The color button only saves the color.
+
+In **Settings → Workspace administration**, administrators can change **Default project permissions**, set individual defaults when inviting a user or beside their name, and choose **Use workspace defaults** to remove an override. These choices do not grant access or change existing memberships. When adding a member, their individual defaults take precedence unless you customize the project checkboxes. Defaults are limited to rights you can grant.
 
 | Permission | What it allows |
 | --- | --- |
