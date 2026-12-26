@@ -70,7 +70,17 @@ Open **`https://localhost:8443`** and click **Sign in with GitHub**. Use `localh
 
 ### Other hosts and ports
 
-For other hosts, set `BLACKTREE_ORIGIN` to the exact external HTTPS origin, update the OAuth callback, and supply matching `BLACKTREE_TLS_CERT` and `BLACKTREE_TLS_KEY`. `BLACKTREE_HOST` and `BLACKTREE_PORT` control binding. `BLACKTREE_HOME` changes the data directory. Use **one process** per data directory. Back it up privately.
+Use `python -m blacktree --help` for startup options. For example, to listen on all IPv4 interfaces on port 9443 and serve a certificate for `papers.example.org`:
+
+```sh
+python -m blacktree --host 0.0.0.0 --port 9443 \
+  --origin https://papers.example.org:9443 \
+  --cert /etc/blacktree/fullchain.pem --key /etc/blacktree/privkey.pem
+```
+
+`--host` (also `--ip`) selects the local listening address; `--origin` is the HTTPS address users actually open. Set the GitHub OAuth callback to that origin plus `/callback`. Without `--origin`, BlackTree uses the selected host and port, or `localhost` for loopback and wildcard binds. For LAN access with a wildcard bind or for a reverse proxy, set `--origin` explicitly. The certificate must cover the public hostname or IP. Supply both PEM files, readable by the service account; the key must be unencrypted. Without either file, BlackTree uses its self-signed localhost certificate.
+
+Flags override the corresponding `BLACKTREE_HOST`, `BLACKTREE_PORT`, `BLACKTREE_ORIGIN`, `BLACKTREE_TLS_CERT`, and `BLACKTREE_TLS_KEY` environment variables. `BLACKTREE_HOME` changes the data directory. Use **one process** per data directory. Back it up privately.
 
 ### First session
 
