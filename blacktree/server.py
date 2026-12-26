@@ -200,6 +200,7 @@ def operation(name, d, who):
     if name == 'list_projects':
         return projects(who)
     p = project(d['project'],who)
+    if name=='get_compile_diagnostics': return latest_report(p['id'])
     if name == 'read_project':
         return p
     if name == 'edit_file':
@@ -483,12 +484,38 @@ async def api(name: str, req: Request):
         raise Problem(400,'Missing or invalid argument')
 
 
+def report_path(pid):
+    return home/'compile-reports'/(pid+'.json')
+
+
+def latest_report(pid):
+    path=report_path(pid)
+    return json.loads(path.read_text()) if path.exists() else dict(status='not_compiled',diagnostics=[],revisions={})
+
+
+def build_project(pid,who):
+    with LOCK:
+        files=project(pid,who)['files']
+    status=200
+    try:
+        pdf,issues=compiler.compile(who,files)
+        if pdf is None: status=422
+    except Problem as exc:
+        pdf=None;status=exc.status;issues=[dict(severity='error',message=str(exc),file=None,line=None,end_line=None)]
+    report=dict(status='success' if pdf else 'failed',completed=stamp(),diagnostics=issues,revisions={f:v['revision'] for f,v in files.items()})
+    with LOCK:
+        path=report_path(pid);path.parent.mkdir(exist_ok=True);write(path,report)
+    return pdf,report,status
+
+
 @app.post('/preview/{pid}')
 def preview(pid: str, req: Request):
-    with LOCK:
-        who = human(req,accounts())
-        files = project(pid,who)['files']
-    return Response(compiler.compile(who,files),media_type='application/pdf')
+    with LOCK: who=human(req,accounts())
+    pdf,report,status=build_project(pid,who)
+    if req.headers.get('accept')=='application/json':
+        return JSONResponse(dict(report=report,pdf=base64.b64encode(pdf).decode() if pdf else None),status_code=status)
+    if not pdf: return JSONResponse(dict(error=next(x['message'] for x in report['diagnostics'] if x['severity']=='error'),report=report),status_code=status)
+    return Response(pdf,media_type='application/pdf')
 
 
 def schema(props):
@@ -499,7 +526,8 @@ S, I = {'type':'string'}, {'type':'integer'}
 tools = {name:dict(name=name,description=desc,inputSchema=schema(props)) for name,desc,props in [
     ('list_projects','List shared projects.',{}),
     ('read_project','Read files, revisions, provenance spans and chronological events.',dict(project=S)),
-    ('compile_project','Compile the saved main.tex and return a PDF resource.',dict(project=S)),
+    ('compile_project','Compile the saved main.tex and return diagnostics plus a PDF when available.',dict(project=S)),
+    ('get_compile_diagnostics','Read the latest completed project compile report, including warnings, errors and compiled file revisions.',dict(project=S)),
     ('comment','Add a global comment, or supply file, revision and a Unicode code-point anchor for a selected passage.',dict(project=S,text=S)),
     ('edit_file','Apply sequential Unicode code-point replacements. Revision 0 creates a file. Declare human input; free generation requires zero.',dict(project=S,file=S,revision=I,ops=dict(type='array',items=schema(dict(start=I,end=I,text=S))),mode=dict(enum=['polish','guided','free']),human_percent=dict(type='integer',minimum=0,maximum=100)))
 ]}
@@ -531,10 +559,10 @@ async def mcp(req: Request):
                 args=params.get('arguments',{})
                 if name == 'compile_project':
                     pid=args['project']
-                    with LOCK:
-                        files=project(pid,who)['files']
-                    pdf=compiler.compile(who,files)
-                    result=dict(content=[dict(type='resource',resource=dict(uri=f'blacktree://projects/{pid}/main.pdf',mimeType='application/pdf',blob=base64.b64encode(pdf).decode()))])
+                    pdf,report,_=build_project(pid,who)
+                    content=[dict(type='text',text=json.dumps(report,ensure_ascii=False))]
+                    if pdf: content.insert(0,dict(type='resource',resource=dict(uri=f'blacktree://projects/{pid}/main.pdf',mimeType='application/pdf',blob=base64.b64encode(pdf).decode())))
+                    result=dict(content=content,isError=not bool(pdf))
                 else:
                     with LOCK:
                         out=operation(name,args,who)

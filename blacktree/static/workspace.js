@@ -1,7 +1,10 @@
 'use strict';
 const workspaceIcons={refresh:'M20 6v5h-5 M20 11a8 8 0 1 0-2 7',folder:'M2 6h7l2 3h11l-3 10H2z',comments:'M3 4h16v12H9l-5 4v-4H3z M7 8h8m-8 4h5',branch:'M6 3a2 2 0 1 0 .1 0 M6 7v11m0 0a2 2 0 1 0 .1 0 M17 5a2 2 0 1 0 .1 0 M17 9c0 5-11 3-11 8',file:'M5 2h9l5 5v15H5z M14 2v6h5 M8 13h8m-8 4h6',bib:'M2 4q6-2 10 2 4-4 10-2v15q-6-2-10 2-4-4-10-2z M12 6v15',newfile:'M5 2h9l5 5v15H5z M14 2v6h5 M8 15h8m-4-4v8',upload:'M12 16V3m-6 6 6-6 6 6 M3 16v5h18v-5',comment:'M3 4h18v13H9l-6 4z M8 10h8m-4-4v8',saveFile:'M3 3h15l3 3v15H3z M7 3v6h9V3 M7 21v-8h10v8',inspect:'M2 12q10-15 20 0-10 15-20 0z M12 9a3 3 0 1 0 .1 0',compile:'M6 3l14 9-14 9z'};
 let opening=0, previewRequest=null, historyRequest=0;
+let compileResult=null,reportKind=null,lastPdf=false;
+workspaceIcons.warning='M12 2 2 21h20L12 2z M12 9v5m0 3v.1';workspaceIcons.error='M8 2h8l6 6v8l-6 6H8l-6-6V8z M12 7v7m0 3v.1';
 function clearPreview(){
+  compileResult=null;reportKind=null;lastPdf=false;renderReport();
   previewRequest?.abort();previewRequest=null;$('pdf').removeAttribute('src');
   if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=null;$('compileState').textContent='';$('compile').disabled=false;
 }
@@ -9,13 +12,26 @@ function leaveWorkspace(){opening++;historyRequest++;clearPreview();show('projec
 async function compilePreview(){
   if(previewRequest)return;
   const task=new AbortController();previewRequest=task;$('compile').disabled=true;$('compileState').textContent='Compiling saved files…';
-  try{
-    const r=await fetch('/preview/'+p.id,{method:'POST',signal:task.signal});
-    if(!r.ok)throw Error((await r.json()).error||'Compilation failed');
-    const blob=await r.blob();if(previewRequest!==task)return;
-    if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(blob);$('pdf').src=pdfURL;$('compileState').textContent='';
+  const project=p.id;try{
+    const paths=Object.keys(drafts).filter(f=>drafts[f].ops.length);if(paths.length){$('compileState').textContent='Saving edits…';await saveFiles(paths);}
+    if(task!==previewRequest)return;$('compileState').textContent='Compiling…';
+    const r=await fetch('/preview/'+project,{method:'POST',headers:{Accept:'application/json'},signal:task.signal});const data=await r.json();if(task!==previewRequest)return;
+    if(!data.report)throw Error(data.error||'Compilation failed');compileResult=data.report;reportKind=null;
+    if(data.pdf){const bytes=Uint8Array.from(atob(data.pdf),ch=>ch.charCodeAt(0));if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));$('pdf').src=pdfURL;lastPdf=true;}
+    $('compileState').textContent=data.pdf?'':('Compilation failed. Open the error report.'+(lastPdf?' Showing the previous PDF.':''));renderReport();
   }catch(e){if(previewRequest===task)$('compileState').textContent=e.message;}
   finally{if(previewRequest===task){previewRequest=null;$('compile').disabled=false;}}
+}
+function renderReport(){const issues=compileResult?.diagnostics||[],panel=$('compileReport');panel.replaceChildren();
+  for(const [kind,id] of [['warning','compileWarning'],['error','compileError']]){const n=issues.filter(x=>x.severity===kind).length,b=$(id);b.hidden=!n;b.title=`${n} compile ${kind}(s)`;b.setAttribute('aria-pressed',String(kind===reportKind));}
+  show('compileReport',!!reportKind);show('pdf',!reportKind);if(!reportKind)return;const list=node('ol','');panel.append(node('h3',reportKind==='error'?'Compile errors':'Compile warnings'),list);
+  for(const issue of issues.filter(x=>x.severity===reportKind)){const li=node('li',''),loc=issue.file?issue.file+(issue.line?':'+issue.line:''):'Project';const text=`${loc} — ${issue.message}`;
+    li.append(issue.file&&issue.line?button(text,()=>jumpDiagnostic(issue)):node('span',text));list.append(li);}
+}
+for(const [kind,id] of [['warning','compileWarning'],['error','compileError']])bind(id,()=>{reportKind=reportKind===kind?null:kind;renderReport();});
+function jumpDiagnostic(issue){const f=issue.file,doc=p.files[f];if(!doc||doc.revision!==compileResult.revisions[f]||drafts[f]?.ops.length){$('status').textContent='This file has changed since compilation. Compile again to locate this message.';return;}
+  show('inspectPanel',false);select(f);const lines=ed.value.split('\n');if(issue.line>lines.length)return;const start=lines.slice(0,issue.line-1).reduce((n,s)=>n+s.length+1,0),end=start+lines.slice(issue.line-1,issue.end_line||issue.line).join('\n').length;
+  ed.focus();ed.setSelectionRange(start,end);ed.scrollTop=Math.max(0,(issue.line-1)*parseFloat(getComputedStyle(ed).lineHeight)-ed.clientHeight/3);syncCodeScroll();
 }
 async function loadHistory(){const request=++historyRequest;const id=p.id;const r=await api('git',{project:id});if(request===historyRequest&&p.id===id)$('log').textContent=r.log;}
 function selectSide(id){for(const b of $('sideTabs').children){const active=b.id===id;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;show(b.getAttribute('aria-controls'),active);}}

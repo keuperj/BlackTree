@@ -97,3 +97,5 @@ dialog .inline-action input{height:2.6rem;min-width:0}
 /* One shared grid keeps the pinned action gutter aligned with source lines. */
 .diff-grid{display:grid;grid-template-columns:2.4rem 1fr;width:max-content;min-width:100%}.diff-gutter{position:sticky;left:0;z-index:1;display:flex;justify-content:center;align-items:flex-start;background:#fafafa;border-right:1px solid #ddd}.diff-gutter .icon{width:24px;height:22px;padding:2px}.diff-gutter [aria-pressed=true]{background:#222;color:white}.diff-code pre{margin:0;padding:0 .5rem;font:inherit;white-space:pre}.diff-code pre:not(.diff-add):not(.diff-remove){padding-inline-start:calc(.5rem + 2ch)}#revisionSource{padding:0;white-space:normal}#revisionSource>p{margin:.5rem}
 .pick-preview{max-height:42vh;overflow:auto;white-space:pre}
+
+#compileWarning{background:#ffdf71;color:#302600}#compileError{background:#b01d28;color:white}#projectHeading [aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px}#compileReport{padding:.75rem;overflow:auto}#compileReport li{margin:.5rem 0;overflow-wrap:anywhere}#compileReport button{text-align:left;white-space:pre-wrap}

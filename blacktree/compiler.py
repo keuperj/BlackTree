@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock, Timer
 
+from .diagnostics import parse_log
 from .store import Problem, filename, require
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,14 +20,11 @@ trap 'rm -rf "$dir"' EXIT
 cd "$dir"
 export HOME="$dir" TEXMFVAR="$dir/.tex-cache" openin_any=p openout_any=p
 tar -xf -
-latexmk -norc -pdf -no-shell-escape -interaction=nonstopmode -halt-on-error main.tex >compile.log 2>&1 || {
-    if grep -Fqx 'No pages of output.' main.log && ! grep -q '^!' main.log; then
-        echo 'No pages to preview. Add visible text to the document body in main.tex, save your edits, then compile again.' >&2
-    else
-        tail -c 3000 compile.log >&2
-    fi
-    exit 42
-}
+rc=0
+latexmk -norc -pdf -no-shell-escape -interaction=nonstopmode -file-line-error main.tex >compile.log 2>&1 || rc=$?
+if test -f main.log; then cat main.log >&2; else cat compile.log >&2; fi
+if test -f main.blg; then cat main.blg >&2; fi
+if test "$rc" != 0; then tail -n 12 compile.log >&2; exit 42; fi
 test -s main.pdf || { echo 'No PDF pages produced' >&2; exit 42; }
 test "$(wc -c <main.pdf)" -le 16777216 || { echo 'PDF exceeds 16 MiB' >&2; exit 42; }
 cat main.pdf
@@ -123,10 +121,15 @@ class Compiler:
             w = self.worker(key)
             result = docker('exec','-i',w.cid,'sh','-c',JOB,data=data,timeout=self.timeout)
             reusable = result.returncode in (0,42)
-            if result.returncode == 42:
-                raise Problem(422,result.stderr[-3000:].decode(errors='replace') or 'Compile failed')
-            require(result.returncode==0 and result.stdout.startswith(b'%PDF-'),'TeX worker stopped or returned invalid output',503)
-            return result.stdout
+            require(result.returncode in (0,42),'TeX worker stopped unexpectedly',503)
+            log=result.stderr.decode(errors='replace');issues=parse_log(log,files)
+            if result.returncode==42:
+                if not any(x['severity']=='error' for x in issues):
+                    message='No pages to preview.' if 'No pages of output.' in log else (log.strip().splitlines() or ['Compilation failed'])[-1]
+                    issues.append(dict(severity='error',message=message,file=None,line=None,end_line=None))
+                return None,issues
+            require(result.stdout.startswith(b'%PDF-'),'TeX worker returned invalid output',503)
+            return result.stdout,issues
         except subprocess.TimeoutExpired as exc:
             raise Problem(504,'TeX image build timed out' if 'build' in exc.cmd else 'TeX worker timed out; retry with a fresh worker') from exc
         finally:

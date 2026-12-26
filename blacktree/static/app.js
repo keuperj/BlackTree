@@ -23,7 +23,14 @@ function attribution(){if($('inspectPanel').hidden)return;const doc=revisionSess
     n.className=e.actor.kind;n.style.setProperty('--author-color',color);n.title=info;n.tabIndex=0;n.onclick=n.onfocus=()=>{$('status').textContent=info;};$('attribution').append(n);if(!seen.has(key)){const item=node('div',info);item.className='provenance-key';item.style.setProperty('--author-color',color);$('legend').append(item);seen.add(key);}}gutter.append(lineIndicator(line,weight,count));$('inspectGutter').replaceChildren(gutter);$('timeline').replaceChildren();for(const e of fileHistory().filter(e=>e.action==='edit'&&e.base<doc.revision).reverse()){const d=node('details','');d.append(node('summary',`r${e.base+1} · ${desc(e)}`),node('pre',e.time+'\n'+JSON.stringify(e.ops,null,2)));$('timeline').append(d);}}
 bind('inspect',()=>{show('inspectPanel',$('inspectPanel').hidden);render();});
 const ed=$('editor');ed.onbeforeinput=()=>{before=ed.selectionStart;};ed.oninput=()=>{if(ed.readOnly)return;const d=drafts[file],old=d.value,v=ed.value;let a=0,b=old.length,c=v.length;const boundary=Math.min(before??ed.selectionStart,ed.selectionStart);while(a<boundary&&a<b&&a<c&&old[a]===v[a])a++;while(b>a&&c>a&&old[b-1]===v[c-1]){b--;c--;}if(a>0&&/[\uDC00-\uDFFF]/.test(old[a]||''))a--;if(b<old.length&&/[\uDC00-\uDFFF]/.test(old[b])){b++;c++;}recordEdit(d,{start:Array.from(old.slice(0,a)).length,end:Array.from(old.slice(0,b)).length,text:v.slice(a,c)});d.value=v;before=null;$('rev').textContent=`Revision ${d.revision} · unsaved`;paintEditor();};
-async function saveActive(){if(revisionSession)return;const f=file,d=drafts[f],count=d.ops.length;if(!count)return;const result=await api('edit_file',{project:p.id,file:f,revision:d.revision,ops:d.ops.slice()});d.ops.splice(0,count);d.revision=result.revision;d.spans=d.ops.reduce(applyDraftSpan,result.spans);p=await api('read_project',{project:p.id});render();}
+let saving=Promise.resolve();
+function saveFiles(paths){const project=p.id,session=drafts;
+  const task=saving.then(async()=>{for(const f of paths){if(session!==drafts)throw Error('Project changed before saving.');const d=session[f],count=d.ops.length;if(!count)continue;
+    const result=await api('edit_file',{project,file:f,revision:d.revision,ops:d.ops.slice(0,count)});d.ops.splice(0,count);d.revision=result.revision;d.spans=d.ops.reduce(applyDraftSpan,result.spans);
+    const next=await api('read_project',{project});if(session!==drafts)throw Error('Project changed while saving.');p=next;render();
+  }});saving=task.catch(()=>{});return task;
+}
+async function saveActive(){if(!revisionSession)await saveFiles([file]);}
 bind('save',saveActive);
 bind('refresh',async()=>{if(!dirty()||confirm('Discard drafts and load the latest project?'))await openProject(p.id);});
 async function add(f,text){if(!f)return;if(Object.hasOwn(p.files,f))throw Error('File already exists');await api('edit_file',{project:p.id,file:f,revision:0,ops:[{start:0,end:0,text}]});p=await api('read_project',{project:p.id});select(f);}

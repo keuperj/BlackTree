@@ -57,7 +57,7 @@ def test_authenticated_compile_routes(client,monkeypatch):
     def compile(who,files):
         assert 'main.tex' in files
         actors.append((who['kind'],who['id']))
-        return b'%PDF-test'
+        return b'%PDF-test',[]
     monkeypatch.setattr(s.compiler,'compile',compile)
     pid=client.post('/api/create',json={'name':'Compile test'}).json()['id']
     assert client.post('/preview/'+pid).content==b'%PDF-test'
@@ -67,6 +67,23 @@ def test_authenticated_compile_routes(client,monkeypatch):
     result=client.post('/mcp',json=msg,headers={'Authorization':'Bearer '+token}).json()['result']
     assert result['content'][0]['resource']['blob']=='JVBERi10ZXN0'
     assert actors==[('human','42'),('agent',agent)]
+
+
+def test_shared_compile_report(client,monkeypatch):
+    pid=client.post('/api/create',json={'name':'Report'}).json()['id']
+    other=client.post('/api/create',json={'name':'Private'}).json()['id']
+    token=client.post('/api/new_key',json={'project':pid,'name':'Fixer'}).json()['token']
+    def rpc(name,project):
+        return client.post('/mcp',headers={'Authorization':'Bearer '+token},json=dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name=name,arguments=dict(project=project)))).json()['result']
+    def read():return json.loads(rpc('get_compile_diagnostics',pid)['content'][0]['text'])
+    assert read()['status']=='not_compiled' and rpc('get_compile_diagnostics',other)['isError']
+    issues=[dict(severity=k,message=k,file='main.tex',line=i,end_line=i) for i,k in enumerate(['warning','error','error'],1)]
+    monkeypatch.setattr(s.compiler,'compile',lambda who,files:(None,issues))
+    r=client.post('/preview/'+pid,headers={'Accept':'application/json'});assert r.status_code==422
+    report=read();assert report==r.json()['report'] and report['diagnostics']==issues and report['revisions']=={'main.tex':1}
+    result=rpc('compile_project',pid);assert result['isError'] and json.loads(result['content'][0]['text'])==read()
+    monkeypatch.setattr(s.compiler,'compile',lambda who,files:(b'%PDF-test',[]))
+    assert rpc('compile_project',pid)['content'][0]['type']=='resource' and read()['diagnostics']==[]
 
 
 def test_pages(client):
