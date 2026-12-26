@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from .compiler import Compiler
-from .store import LOCK, Problem, Workspace, label, require, stamp, write
+from .store import splice, LOCK, Problem, Workspace, label, require, stamp, write
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 assets = Path(__file__).parent / 'static'
@@ -250,21 +250,46 @@ def github_user(value):
         raise Problem(502,'GitHub could not verify the username; try again later') from exc
 
 
+def revision_edits(p,path):
+    edits=[]
+    for index in range(len(p['events'])-1,-1,-1):
+        event=p['events'][index]
+        if event['action']=='rename':
+            dest=event['destination']
+            if path==dest or path.startswith(dest+'/'): path=event['file']+path[len(dest):]
+        elif event['action']=='edit' and path==event['file']:
+            edits.append((index,event))
+            if event['base']==0: break
+    return reversed(edits)
+
+
+def revert_revision(p,d,who):
+    path=d['file'];require(path in p['files'],'File not found',404)
+    current=p['files'][path];target=d['revision']
+    require(d.get('version')==len(p['events']),'Project changed. Refresh and review the revision before reverting.',409)
+    require(type(target) is int and 1<=target<current['revision'],'Choose a prior revision')
+    doc=dict(text='',revision=0,spans=[])
+    for index,event in revision_edits(p,path):
+        doc=splice(doc,event['ops'],index)
+        if 'restored_spans' in event: doc['spans']=event['restored_spans']
+        if doc['revision']==target: break
+    require(doc['revision']==target,'Revision history incomplete',409)
+    # Keep common edges intact for comment anchors. Attribute the restored text
+    # to its historical contributors, not to the user who clicked Revert.
+    old,new=current['text'],doc['text'];start=0;a=len(old);b=len(new)
+    while start<min(a,b) and old[start]==new[start]: start+=1
+    while a>start and b>start and old[a-1]==new[b-1]: a-=1;b-=1
+    ws.edit(p,dict(file=path,revision=current['revision'],ops=[dict(start=start,end=a,text=new[start:b])]),who,restored=doc)
+
+
 def revision_view(p,d):
     path=d['file'];require(path in p['files'],'File not found',404)
     current=p['files'][path]['revision'];target=d['revision'];base=d.get('from_revision')
     wanted=[target] if base is None else [target,base]
     require(all(type(r) is int and 1<=r<=current for r in wanted),'Unknown file revision')
-    edits=[]
-    for event in reversed(p['events']):
-        if event['action']=='rename':
-            dest=event['destination']
-            if path==dest or path.startswith(dest+'/'): path=event['file']+path[len(dest):]
-        elif event['action']=='edit' and path==event['file']:
-            edits.append(event)
-            if event['base']==0: break
+    edits=revision_edits(p,path)
     snapshots={};text=''
-    for event in reversed(edits):
+    for _,event in edits:
         for op in event['ops']: text=text[:op['start']]+op['text']+text[op['end']:]
         rev=event['base']+1
         if rev in wanted: snapshots[rev]=text
@@ -297,9 +322,10 @@ def browser(req, name, d):
         if name == 'overview':
             colors={i:account_color(a,i) for i in (a['users'] if uid==admin else [uid])}
             return dict(user=who, login=a['users'][uid], profile=a.get('profiles',{}).get(uid,{}), admin=uid==admin, users=a['users'] if uid==admin else {}, colors=colors,suggested_color=suggest_color(list(colors.values())),projects=projects(who), keys=[v for v in a['keys'].values() if v['owner']==uid])
-        if name in ('read_project','tree'):
+        if name in ('read_project','tree','revert_revision'):
             p=project(d['project'],who)
             if name=='tree': p=ws.tree(p,d,who)
+            elif name=='revert_revision': revert_revision(p,d,who)
             return {**p,'display_colors':project_colors(p,a)}
         if name == 'logout':
             sessions.pop(req.cookies['__Host-session'], None)

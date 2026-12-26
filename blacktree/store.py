@@ -165,7 +165,7 @@ class Workspace:
             else: raise Problem(400,'Unknown tree action')
         p['folders']=sorted(dirs);self.persist(p,event);return p
 
-    def edit(self, p, data, actor):
+    def edit(self, p, data, actor, *, restored=None):
         f = filename(data['file'])
         require(f not in folders(p) and not parents(f) & p['files'].keys(),'File conflicts with an existing tree entry',409)
         doc = p['files'].get(f, dict(text='', spans=[], revision=0))
@@ -177,6 +177,9 @@ class Workspace:
             require(mode in ('polish','guided','free') and type(pct) is int and 0 <= pct <= 100 and (mode != 'free' or pct == 0), 'Invalid contribution declaration')
         event = dict(action='edit', file=f, actor=actor, mode=mode, human_percent=pct, ops=data['ops'], base=doc['revision'])
         new = splice(doc, data['ops'], len(p['events']))
+        if restored is not None:
+            new['spans']=restored['spans']
+            event.update(restored_revision=restored['revision'],restored_spans=new['spans'])
         path = self.repo(p['id']) / 'source' / f
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(new['text'], encoding='utf8')

@@ -206,6 +206,23 @@ def test_file_revision_history(client):
     post('user',id='71');s.sessions['other']=(time.time()+60,'71');client.cookies.set('__Host-session','other');assert view(1).status_code==404
 
 
+def test_revert_revision(client):
+    def post(endpoint,**d): return client.post('/api/'+endpoint,json=d)
+    pid=post('create',name='Revert').json()['id'];f='main.tex'
+    first=s.ws.load(pid)['files'][f]
+    post('edit_file',project=pid,file=f,revision=1,ops=[dict(start=0,end=0,text='🙂')]).raise_for_status()
+    second=s.ws.load(pid)['files'][f];version=len(s.ws.load(pid)['events'])
+    def revert(revision,version): return post('revert_revision',project=pid,file=f,revision=revision,version=version)
+    assert revert(1,version-1).status_code==409 and revert(2,version).status_code==400
+    result=revert(1,version).json();assert result['files'][f]=={**first,'revision':3}
+    assert result['events'][-1]['restored_revision']==1
+    assert revert(2,version+1).json()['files'][f]=={**second,'revision':4}
+    assert revert(3,version+2).json()['files'][f]=={**first,'revision':5}
+    assert post('file_revision',project=pid,file=f,revision=2).json()['text']==second['text']
+    post('user',id='71');s.sessions['other']=(time.time()+60,'71');client.cookies.set('__Host-session','other')
+    assert revert(1,version+3).status_code==404
+
+
 def test_project_tree(client):
     pid=client.post('/api/create',json={'name':'Tree'}).json()['id']
     def tree(action,path,**extra):

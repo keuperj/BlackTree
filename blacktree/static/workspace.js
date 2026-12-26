@@ -53,18 +53,44 @@ for(const el of [$('leftDivider'),$('rightDivider')]){
 }
 new ResizeObserver(applyLayout).observe(panes);
 
+let revisionSession=null;
+function renderRevisionMode(){const h=revisionSession,active=!!h;
+  ed.readOnly=active;$('save').disabled=active;$('inspect').disabled=active;
+  $('rev').classList.toggle('historical',active);show('returnLatest',active);show('revisionSource',active);
+  show('revertRevision',active&&h.to<p.files[file].revision);if(!active)return false;
+  show('inspectPanel',false);show('codeView',false);show('colorLegend',false);show('selectionComment',false);$('colorMode').disabled=true;
+  $('rev').textContent=(h.diff?`Diff r${h.from} → r${h.to}`:`Revision ${h.to}`)+' · read-only';
+  return true;
+}
+function resumeEditing(){revisionSession=null;show('inspectPanel',false);render();ed.focus();}
+bind('returnLatest',resumeEditing);
 bind('rev',()=>{
   const project=p.id,path=file,edits=fileHistory().filter(e=>e.action==='edit').reverse();
-  modal(`Saved revisions · ${path}`);panel.append(node('p','Read-only history. Unsaved edits are not included or changed.'));
+  modal(`Saved revisions · ${path}`);panel.append(node('p','Open saved source or a comparison in the editor. Your draft is kept until you explicitly revert.'));
   const picks=node('div','');picks.className='revision-picks';panel.append(picks);
   function picker(title,entries){const label=node('label',title),select=node('select','');for(const [value,text] of entries){const opt=node('option',text);opt.value=value;select.append(opt);}label.append(select);picks.append(label);return select;}
   const options=edits.map(e=>[e.base+1,`r${e.base+1} · ${e.actor.name} · ${new Date(e.time).toLocaleString()}`]);
   const mode=picker('Display',[['source','Saved source'],['diff','Compare revisions']]),from=picker('From revision',options),to=picker('View revision',options);
-  from.selectedIndex=Math.min(1,options.length-1);const output=node('pre','');output.className='revision-output';output.tabIndex=0;panel.append(output);let request=0;
-  async function update(){const id=++request,diff=mode.value==='diff';from.parentNode.hidden=!diff;to.parentNode.firstChild.textContent=diff?'To revision':'View revision';output.textContent='Loading…';$('dialogError').textContent='';
-    try{const result=await api('file_revision',{project,file:path,revision:Number(to.value),...(diff?{from_revision:Number(from.value)}:{})});
-      if(id===request&&output.isConnected)output.textContent=diff?(result.diff||'No differences.'):(result.text||'(Empty file)');
-    }catch(e){if(id===request&&output.isConnected){output.textContent='';$('dialogError').textContent=e.message;}}
-  }
-  for(const select of [mode,from,to])select.onchange=update;update();
+  mode.value=revisionSession?.diff?'diff':'source';from.value=revisionSession?.from??options[Math.min(1,options.length-1)][0];to.value=revisionSession?.to??options[0][0];
+  function labels(){const diff=mode.value==='diff';from.parentNode.hidden=!diff;to.parentNode.firstChild.textContent=diff?'To revision':'View revision';}mode.onchange=labels;labels();
+  const open=button('Open in editor',local(async()=>{
+    const h={to:Number(to.value),from:Number(from.value),diff:mode.value==='diff',version:p.events.length};open.disabled=true;
+    try{const result=await api('file_revision',{project,file:path,revision:h.to,...(h.diff?{from_revision:h.from}:{})});
+      if(!dialog.open||!open.isConnected||project!==p.id||path!==file)return;
+      revisionSession=h;const output=$('revisionSource');output.replaceChildren();
+      if(h.diff&&result.diff){for(const line of result.diff.match(/[^\n]*\n|[^\n]+$/g)){const span=node('span',line);if(line[0]==='+')span.className='diff-add';else if(line[0]==='-')span.className='diff-remove';output.append(span);}}
+      else output.textContent=h.diff?'No differences.':result.text;
+      dialog.close();render();output.scrollTop=output.scrollLeft=0;output.focus();
+    }finally{open.disabled=false;}
+  }));panel.append(open);
+});
+bind('revertRevision',()=>{
+  const h=revisionSession;if(!h)return;const project=p.id,path=file;
+  modal('Revert to this version?');panel.append(node('p',`Replace ${path} with revision ${h.to} as a new saved revision? Earlier revisions will remain available.`));
+  if(drafts[path].ops.length)panel.append(node('p','Your unsaved edits to this file will be discarded. Other drafts are kept.'));
+  const confirm=button(`Revert to revision ${h.to}`,local(async()=>{confirm.disabled=true;
+    try{const next=await api('revert_revision',{project,file:path,revision:h.to,version:h.version});
+      if(project!==p?.id||$('work').hidden)return;p=next;delete drafts[path];if(dialog.open&&confirm.isConnected)dialog.close();select(file);ed.focus();$('status').textContent=`Restored revision ${h.to} as revision ${next.files[path].revision}.`;
+    }finally{confirm.disabled=false;}
+  }));panel.append(confirm);
 });
