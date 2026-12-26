@@ -1,5 +1,7 @@
 # BlackTree
 
+[Visit the BlackTree website](https://keuperj.github.io/BlackTree/)
+
 BlackTree is a self-hosted LaTeX workspace for people and MCP agents. Write in a browser, compile a PDF beside the source, and trace a sentence back to the edit that introduced it. Each project has its own Git history. No built-in language model or model-provider credential is required.
 
 ![BlackTree workspace showing the demo paper’s file tree, LaTeX source and compiled PDF side by side](docs/assets/workspace.webp)

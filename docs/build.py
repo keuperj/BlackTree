@@ -81,6 +81,8 @@ def build():
     rmtree(OUT, ignore_errors=True)
     copytree(DOCS / 'assets', OUT / 'assets')
     copyfile(ROOT / 'blacktree/static/BackTree-on-black.svg', OUT / 'assets/logo.svg')
+    copyfile(ROOT / 'blacktree/static/BackTree-on-white.svg', OUT / 'assets/tree.svg')
+    copyfile(ROOT / 'blacktree/static/app.css', OUT / 'assets/workspace.css')
     copyfile(ROOT / 'deploy/blacktree.service', OUT / 'blacktree.service')
     layout = Template((DOCS / 'layout.html').read_text())
     pages = [Page('index.html', 'Overview', (DOCS / 'home.html').read_text(), 'Project')]
@@ -94,6 +96,9 @@ def build():
     for p in pages:
         groups.setdefault(p.group, []).append(p)
     for p in pages:
+        if p.file == 'index.html':
+            (OUT / p.file).write_text(p.body)
+            continue
         body = p.body.replace('src="docs/assets/', 'src="assets/').replace(
             'href="deploy/blacktree.service"', 'href="blacktree.service"')
         for source, (stem, _) in SOURCES.items():
