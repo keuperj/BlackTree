@@ -52,3 +52,19 @@ for(const el of [$('leftDivider'),$('rightDivider')]){
   el.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();moveDivider(first,({ArrowLeft:-16,ArrowRight:16,Home:-panes.clientWidth,End:panes.clientWidth})[e.key]);rememberLayout();};
 }
 new ResizeObserver(applyLayout).observe(panes);
+
+bind('rev',()=>{
+  const project=p.id,path=file,edits=fileHistory().filter(e=>e.action==='edit').reverse();
+  modal(`Saved revisions · ${path}`);panel.append(node('p','Read-only history. Unsaved edits are not included or changed.'));
+  const picks=node('div','');picks.className='revision-picks';panel.append(picks);
+  function picker(title,entries){const label=node('label',title),select=node('select','');for(const [value,text] of entries){const opt=node('option',text);opt.value=value;select.append(opt);}label.append(select);picks.append(label);return select;}
+  const options=edits.map(e=>[e.base+1,`r${e.base+1} · ${e.actor.name} · ${new Date(e.time).toLocaleString()}`]);
+  const mode=picker('Display',[['source','Saved source'],['diff','Compare revisions']]),from=picker('From revision',options),to=picker('View revision',options);
+  from.selectedIndex=Math.min(1,options.length-1);const output=node('pre','');output.className='revision-output';output.tabIndex=0;panel.append(output);let request=0;
+  async function update(){const id=++request,diff=mode.value==='diff';from.parentNode.hidden=!diff;to.parentNode.firstChild.textContent=diff?'To revision':'View revision';output.textContent='Loading…';$('dialogError').textContent='';
+    try{const result=await api('file_revision',{project,file:path,revision:Number(to.value),...(diff?{from_revision:Number(from.value)}:{})});
+      if(id===request&&output.isConnected)output.textContent=diff?(result.diff||'No differences.'):(result.text||'(Empty file)');
+    }catch(e){if(id===request&&output.isConnected){output.textContent='';$('dialogError').textContent=e.message;}}
+  }
+  for(const select of [mode,from,to])select.onchange=update;update();
+});

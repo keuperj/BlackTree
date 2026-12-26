@@ -1,5 +1,6 @@
 import base64
 import colorsys
+import difflib
 import hashlib
 import json
 import os
@@ -249,7 +250,37 @@ def github_user(value):
         raise Problem(502,'GitHub could not verify the username; try again later') from exc
 
 
+def revision_view(p,d):
+    path=d['file'];require(path in p['files'],'File not found',404)
+    current=p['files'][path]['revision'];target=d['revision'];base=d.get('from_revision')
+    wanted=[target] if base is None else [target,base]
+    require(all(type(r) is int and 1<=r<=current for r in wanted),'Unknown file revision')
+    edits=[]
+    for event in reversed(p['events']):
+        if event['action']=='rename':
+            dest=event['destination']
+            if path==dest or path.startswith(dest+'/'): path=event['file']+path[len(dest):]
+        elif event['action']=='edit' and path==event['file']:
+            edits.append(event)
+            if event['base']==0: break
+    snapshots={};text=''
+    for event in reversed(edits):
+        for op in event['ops']: text=text[:op['start']]+op['text']+text[op['end']:]
+        rev=event['base']+1
+        if rev in wanted: snapshots[rev]=text
+        if rev==max(wanted): break
+    require(all(r in snapshots for r in wanted),'Revision history incomplete',409)
+    if base is None: return dict(text=snapshots[target])
+    lines=difflib.unified_diff(snapshots[base].splitlines(True),snapshots[target].splitlines(True),
+                               fromfile=f'Revision {base}',tofile=f'Revision {target}')
+    return dict(diff=''.join(line if line.endswith('\n') else line+'\n\\ No newline at end of file\n' for line in lines))
+
+
 def browser(req, name, d):
+    if name=='file_revision':
+        with LOCK:
+            p=project(d['project'],human(req,accounts()))
+        return revision_view(p,d)
     verified = None
     if name in ('member','user') and 'username' in d and not d.get('remove'):
         with LOCK:

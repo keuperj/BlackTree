@@ -188,6 +188,24 @@ def test_comments_scopes_and_deletion(client):
     assert s.ws.load(pid)['events'][-1]['ids']==[gid,lid]
 
 
+def test_file_revision_history(client):
+    def post(endpoint,**d): return client.post('/api/'+endpoint,json=d)
+    pid=post('create',name='History').json()['id']
+    def edit(path,rev,start,end,text):
+        post('edit_file',project=pid,file=path,revision=rev,ops=[dict(start=start,end=end,text=text)]).raise_for_status()
+    def tree(action,path,**extra):
+        post('tree',project=pid,version=len(s.ws.load(pid)['events']),action=action,path=path,**extra).raise_for_status()
+    edit('a/one.tex',0,0,0,'🙂α\n');tree('rename','a',name='b');tree('rename','b/one.tex',name='two.tex')
+    f='b/two.tex';edit(f,1,1,3,'β')
+    def view(r,**extra): return post('file_revision',project=pid,file=f,revision=r,**extra)
+    assert view(1).json()['text']=='🙂α\n' and view(2).json()['text']=='🙂β'
+    diff=view(2,from_revision=1).json()['diff'];assert '-🙂α\n+🙂β\n' in diff and 'No newline' in diff
+    assert view(1,from_revision=2).json()['diff'].startswith('--- Revision 2\n+++ Revision 1')
+    assert not view(1,from_revision=1).json()['diff'];assert view(3).status_code==400
+    tree('delete',f);edit(f,0,0,0,'new file');assert view(1).json()['text']=='new file' and view(2).status_code==400
+    post('user',id='71');s.sessions['other']=(time.time()+60,'71');client.cookies.set('__Host-session','other');assert view(1).status_code==404
+
+
 def test_project_tree(client):
     pid=client.post('/api/create',json={'name':'Tree'}).json()['id']
     def tree(action,path,**extra):

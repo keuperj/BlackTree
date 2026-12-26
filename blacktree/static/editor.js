@@ -31,6 +31,11 @@ function legendFor(actors){
 function syncCodeScroll(){const paint=$('paint');paint.scrollTop=ed.scrollTop;paint.scrollLeft=ed.scrollLeft;$('gutter').scrollTop=ed.scrollTop;}
 function sizePaint(){if(!ed.clientWidth)return;const paint=$('paint');paint.style.width=ed.clientWidth+'px';paint.style.height=ed.clientHeight+'px';$('gutter').style.height=ed.clientHeight+'px';syncCodeScroll();}
 ed.addEventListener('scroll',syncCodeScroll);new ResizeObserver(sizePaint).observe(ed);
+function declaredAI(e){return e.actor.kind==='template'?null:e.actor.kind==='agent'?100-e.human_percent:0;}
+function lineIndicator(i,weight,count){
+  const pct=count?Math.round(weight/count):null, row=node('div',''),meter=node('span',''),fill=node('i','');
+    row.title=`Line ${i+1}: ${pct===null?'no attributed text':pct+'% declared AI'}`;row.setAttribute('aria-label',row.title);meter.className='ai-meter';meter.classList.toggle('no-data',pct===null);fill.style.width=(pct??0)+'%';meter.append(fill);row.append(meter,document.createTextNode(String(i+1)));return row;
+}
 function paintEditor(){
   const visible=$('inspectPanel').hidden;show('colorLegend',visible&&authorship);$('colorMode').setAttribute('aria-pressed',String(authorship));$('colorMode').disabled=!visible;if(!visible)return;
   const d=drafts[file],lines=d.value.split('\n'),spans=d.spans,actors=new Map(),paint=document.createDocumentFragment(),rows=document.createDocumentFragment();
@@ -41,12 +46,11 @@ function paintEditor(){
     while(index<spans.length&&spans[index].end<=offset)index++;
     for(let j=index;j<spans.length&&spans[j].start<end;j++){
       const s=spans[j],e=s.event===-1?draft:p.events[s.event],a=e.actor,key=identity(a),start=Math.max(s.start,offset),stop=Math.min(end,s.end),len=stop-start;
-      const ai=a.kind==='template'?null:a.kind==='agent'?100-e.human_percent:0;actors.set(key,a);
+      const ai=declaredAI(e);actors.set(key,a);
       if(ai!==null){weight+=len*ai;count+=len;}
       if(authorship){const n=node('span',chars.slice(start-offset,stop-offset).join(''));n.className=omitted.has(key)?'unselected-author':'auth-run '+(ai===null?'template-run':'heat'+Math.ceil(ai/25));n.style.borderBottomColor=actorColor(key);paint.append(n);}
     }
-    const pct=count?Math.round(weight/count):null, row=node('div',''),meter=node('span',''),fill=node('i','');
-    row.title=`Line ${i+1}: ${pct===null?'no attributed text':pct+'% declared AI'}`;row.setAttribute('aria-label',row.title);meter.className='ai-meter';meter.classList.toggle('no-data',pct===null);fill.style.width=(pct??0)+'%';meter.append(fill);row.append(meter,document.createTextNode(String(i+1)));rows.append(row);
+    rows.append(lineIndicator(i,weight,count));
     paint.append('\n');offset=end+1;
   }
   $('paint').replaceChildren(paint);$('gutterRows').replaceChildren(rows);if(authorship)legendFor(actors);sizePaint();refreshCommentPositions();
