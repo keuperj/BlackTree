@@ -71,9 +71,9 @@ new ResizeObserver(applyLayout).observe(panes);
 
 let revisionSession=null;
 function renderRevisionMode(){const h=revisionSession,active=!!h;
-  ed.readOnly=active;$('save').disabled=active;$('inspect').disabled=!!h?.diff;
-  $('rev').classList.toggle('historical',active);show('returnLatest',active);show('revisionSource',!!h?.diff);show('savePicks',!!h?.diff);
-  show('revertRevision',active&&h.to<p.files[file].revision);if(!active)return false;
+  ed.readOnly=active||!can('write');$('save').disabled=ed.readOnly;$('inspect').disabled=!!h?.diff;
+  $('rev').classList.toggle('historical',active);show('returnLatest',active);show('revisionSource',!!h?.diff);show('savePicks',!!h?.diff&&can('write'));
+  show('revertRevision',can('write')&&active&&h.to<p.files[file].revision);if(!active)return false;
   $('rev').textContent=(h.diff?`Diff r${h.from} → r${h.to}`:`Revision ${h.to}`)+' · read-only';
   if(!h.diff)return false;
   show('inspectPanel',false);show('codeView',false);show('colorLegend',false);show('selectionComment',false);$('colorMode').disabled=true;
@@ -119,7 +119,7 @@ function drawPickDiff(h){const out=$('revisionSource');out.replaceChildren();con
   function context(end){if(end>pos)row().code.append(node('pre',target.slice(pos,end).join('')));}
   h.changes.forEach((c,i)=>{context(c.b);const {gutter,code}=row();
     const pick=control('undo',`Undo change ${i+1}`,()=>{if(h.picks.has(i))h.picks.delete(i);else h.picks.add(i);pick.setAttribute('aria-pressed',String(h.picks.has(i)));update();});
-    pick.setAttribute('aria-pressed','false');pick.title=`Undo change ${i+1} · r${h.from} line ${c.source_line} → r${h.to} line ${c.target_line}`;gutter.append(pick);
+    pick.disabled=!can("write");pick.setAttribute('aria-pressed','false');pick.title=`Undo change ${i+1} · r${h.from} line ${c.source_line} → r${h.to} line ${c.target_line}`;gutter.append(pick);
     for(const [text,sign,kind] of [[c.before,'−','diff-remove'],[c.after,'+','diff-add']]){if(!text)continue;const block=node('pre',text.replace(/[^\n]*\n|[^\n]+$/g,line=>sign+' '+line));block.className=kind;code.append(block);}pos=c.end_b;
   });context(target.length);out.append(grid);
 }

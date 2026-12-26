@@ -132,6 +132,7 @@ class Workspace:
             stage.git(pid,'remote','remove','origin')
             p = stage.load(pid)
             p.update(id=pid,name=name,owner=principal or actor,members=[])
+            p.pop('member_permissions',None)
             stage.persist(p,dict(action='clone project',actor=actor,source=source['id']))
             stage.repo(pid).rename(self.repo(pid))
         return pid

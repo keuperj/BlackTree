@@ -16,7 +16,11 @@ async function openProject(id){
   selectSide('filesTab');resetTree();select(p.files['main.tex']?'main.tex':Object.keys(p.files)[0]);applyLayout();void compilePreview();
 }
 function select(f){revisionSession=null;file=f;treeSelection=f||'';if(!f){render();return;}revealTree(f);if(!tabs.includes(f))tabs.push(f);const doc=p.files[f];drafts[f]??={value:doc.text,ops:[],spans:doc.spans,revision:doc.revision};$('editor').value=drafts[f].value;before=null;render();}
-function render(){const doc=p.files[file];show('documentPanel',!!doc);renderComments();if(!doc){renderFileControls();return;}$('rev').textContent=`Revision ${doc.revision}${drafts[file].ops.length?' · unsaved':''}`;renderFileControls();if(renderRevisionMode())return;$('inspect').setAttribute('aria-pressed',String(!$('inspectPanel').hidden));show('codeView',$('inspectPanel').hidden);paintEditor();attribution();}
+function can(right){return p.permissions.includes(right);}
+function render(){
+  for(const id of ['newfile','newfolder','uploadPick','upload','renameEntry','deleteEntry'])$(id).disabled=!can('write');
+  for(const id of ['comment','manageComments'])$(id).disabled=!can('comment');
+  const doc=p.files[file];show('documentPanel',!!doc);renderComments();if(!doc){renderFileControls();return;}$('rev').textContent=`Revision ${doc.revision}${!can('write')?' · read-only':drafts[file].ops.length?' · unsaved':''}`;renderFileControls();if(renderRevisionMode())return;$('inspect').setAttribute('aria-pressed',String(!$('inspectPanel').hidden));show('codeView',$('inspectPanel').hidden);paintEditor();attribution();}
 function desc(e){return `${e.actor.name} · ${e.mode} · ${e.human_percent}% human${e.actor.kind==='agent'?' (declared; agent '+e.actor.id+')':''}`;}
 function attribution(){if($('inspectPanel').hidden)return;const doc=revisionSession?.doc??p.files[file], chars=Array.from(doc.text);$('inspectRevision').textContent=revisionSession?`SAVED REVISION ${doc.revision}`:'LAST SAVED REVISION';$('legend').replaceChildren();$('attribution').replaceChildren();const gutter=document.createDocumentFragment();let line=0,weight=0,count=0;
   const seen=new Set();for(const s of doc.spans){const e=p.events[s.event],info=desc(e),key=JSON.stringify([identity(e.actor),info]),color=actorColor(identity(e.actor));const n=node('span',chars.slice(s.start,s.end).join(''));const ai=declaredAI(e);for(const ch of n.textContent){if(ch==='\n'){gutter.append(lineIndicator(line++,weight,count));weight=count=0;}else if(ai!==null){weight+=ai;count++;}}

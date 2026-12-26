@@ -46,7 +46,10 @@ register('list_comments','Return open comments, chronological replies, current r
 register('inspect_provenance','Read current or historical spans, contributing events and length-weighted declared AI percent per line.',dict(**project,file=S),dict(revision=I))
 register('render_page','Render a compiled viewer page (1-based) or thumbnail as PNG.',dict(**project,token=S,page=I),dict(thumbnail=B))
 register('git','Read the most recent 40 Git commits.',project)
-register('access','Read project members and visible key metadata; optionally include colors.',project,dict(include_colors=B))
+permissions=dict(type='array',items=dict(enum=['read','write','comment','use_agent','add_user']))
+register('access','Read project members and visible keys. Request include_permissions to see current rights.',project,dict(include_colors=B,include_permissions=B))
+register('member','Add a verified GitHub username. Managers may also add by ID or remove by ID.',project,dict(username=S,id=S,remove=B,color=S,permissions=permissions))
+register('new_key','Issue a project key bounded by your permissions. Secret returned once.',dict(**project,name=S),dict(permissions=permissions))
 for name,desc,req,opt in [
     ('overview','Dashboard, acting identity, owner login/profile, projects, account keys and permitted user/color listings.',{},{}),
     ('create','Create project owned by delegating account.',dict(name=S),{}),
@@ -54,11 +57,11 @@ for name,desc,req,opt in [
     ('settings','Update delegating account profile.',dict(display_name=S,github_id=S,sort=dict(enum=['recent','name'])),{}),
     ('user','Admin: invite by username or numeric ID; remove by ID.',{},dict(username=S,id=S,remove=B,color=S)),
     ('user_color','Change own account color or, as admin, another user’s.',dict(id=S,color=S),{}),
-    ('member','Manager: add by username or numeric ID; remove by ID.',project,dict(username=S,id=S,remove=B,color=S)),
+    ('member_permissions','Manager: replace a member’s project rights.',dict(**project,id=S,permissions=permissions),{}),
+    ('key_permissions','Manager: replace a project key’s rights.',dict(**project,id=S,permissions=permissions),{}),
     ('member_color','Manager: change project contributor color.',dict(**project,id=S,color=S),{}),
     ('rename_project','Manager: rename project.',dict(**project,name=S),{}),
     ('delete_project','Manager: delete project; confirm with exact current name.',dict(**project,confirm=S),{}),
-    ('new_key','Issue named project key; secret returned once.',dict(**project,name=S),{}),
     ('revoke','Revoke a visible project key by ID.',dict(**project,id=S),{}),
     ('revoke_account_key','Revoke your delegated account key by ID, including self.',dict(id=S),{}),
     ('push','Admin: publish complete Git history to configured GitHub origin.',project,{})]:

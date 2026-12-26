@@ -176,15 +176,49 @@ def manager(p, uid):
     return uid in (admin, owner(p)['id'])
 
 
-def allowed(p, who):
-    agent = who['kind']=='agent'
-    uid = who['owner'] if agent else who['id']
-    return (not agent or who.get('scope')=='account' or who.get('project')==p['id']) and (manager(p,uid) or uid in p.get('members',[]))
+RIGHTS = ('read','write','comment','use_agent','add_user')
+MEMBER_DEFAULT = RIGHTS[:4]
+KEY_DEFAULT = RIGHTS[:3]
+ACTION_RIGHT = {**dict.fromkeys(('edit_file','tree','save_picks','revert_revision','clone'),'write'),
+                **dict.fromkeys(('comment','reply_comment','delete_comments'),'comment'),
+                'new_key':'use_agent', 'member':'add_user'}
 
 
-def project(pid, who):
+def grant(d, ceiling, default=()):
+    requested=d.get('permissions',[r for r in default if r in ceiling])
+    require(isinstance(requested,list) and all(r in RIGHTS for r in requested) and
+            len(requested)==len(set(requested)), 'Invalid project permissions')
+    require(not requested or 'read' in requested,'Read is required for other permissions')
+    require(set(requested)<=set(ceiling),'Cannot grant permissions you do not have',403)
+    return [r for r in RIGHTS if r in requested]
+
+
+def member_rights(p,uid):
+    if manager(p,uid):return set(RIGHTS)
+    if uid not in p.get('members',[]):return set()
+    return set(p.get('member_permissions',{}).get(uid,MEMBER_DEFAULT))
+
+
+def rights(p,who):
+    permitted=member_rights(p,who.get('owner',who['id']))
+    if who['kind']=='agent':
+        if 'use_agent' not in permitted:return set()
+        if who.get('scope')!='account':
+            if who.get('project')!=p['id']:return set()
+            permitted.intersection_update(who.get('permissions',KEY_DEFAULT))
+    return permitted
+
+
+def allowed(p,who):
+    return 'read' in rights(p,who)
+
+
+def project(pid, who, action=None):
     p = ws.load(pid)
-    require(allowed(p,who), 'Project not available',404)
+    permitted=rights(p,who)
+    require('read' in permitted, 'Project not available',404)
+    needed=ACTION_RIGHT.get(action,'read')
+    require(needed in permitted,f'Project permission required: {needed}',403)
     return p
 
 
@@ -194,7 +228,7 @@ def projects(who):
         p=json.loads(path.read_text())
         if allowed(p,who):
             last=next(e['time'] for e in reversed(p['events']) if e['action'] in ('edit','create project'))
-            rows.append(dict(id=p['id'],name=p['name'],owner=owner(p),last_edit=last,
+            rows.append(dict(id=p['id'],name=p['name'],owner=owner(p),last_edit=last,permissions=sorted(rights(p,who)),
                              manage=(who['kind']=='human' or who.get('scope')=='account') and manager(p,who.get('owner',who['id']))))
     return sorted(rows,key=lambda row:row['last_edit'],reverse=True)
 
@@ -202,7 +236,7 @@ def projects(who):
 def operation(name, d, who):
     if name == 'list_projects':
         return projects(who)
-    p = project(d['project'],who)
+    p = project(d['project'],who,name)
     if name=='get_compile_diagnostics': return latest_report(p['id'])
     if name == 'read_project':
         return p
@@ -356,7 +390,34 @@ def save_picks(p,d,who):
 def agent_identity(req,a):
     auth=req.headers.get('authorization','');key=a['keys'].get(digest(auth[7:])) if auth.startswith('Bearer ') else None
     require(key and (key.get('project') or key.get('scope')=='account') and key['owner'] in a['users'],'Valid agent key required',401)
-    return dict(kind='agent',**key)
+    if key.get('scope')=='account':return dict(kind='agent',**key)
+    permitted=key_rights(key,project_keys(a,key['project']))
+    return {**key,'kind':'agent','permissions':sorted(permitted)}
+
+
+def project_keys(a,pid):
+    return {k['id']:k for k in a['keys'].values() if k.get('project')==pid}
+
+
+def key_rights(key,keys):
+    # A descendant cannot outlive or exceed an issuing project key.
+    permitted=set(key.get('permissions',KEY_DEFAULT));issuer=key
+    while issuer.get('parent'):
+        issuer=keys.get(issuer['parent'])
+        if not issuer or issuer['owner']!=key['owner'] or 'use_agent' not in issuer['permissions']:
+            return set()
+        permitted.intersection_update(issuer['permissions'])
+    return permitted
+
+
+def revoke_branch(a,pid,kid):
+    children={}
+    for key in project_keys(a,pid).values():
+        children.setdefault(key.get('parent'),[]).append(key['id'])
+    revoked=set();pending=[kid]
+    while pending:
+        current=pending.pop();revoked.add(current);pending.extend(children.get(current,[]))
+    a['keys']={k:v for k,v in a['keys'].items() if v['id'] not in revoked}
 
 
 def browser(req,name,d):
@@ -372,8 +433,8 @@ def workspace_action(req,name,d,identify):
     if name in ('member','user') and 'username' in d and not d.get('remove'):
         with LOCK:
             who=identify(req,accounts());uid=who.get('owner',who['id'])
-            require(uid==admin if name=='user' else manager(project(d['project'],who),uid),
-                    'Not allowed to add users',403)
+            if name=='user': require(uid==admin,'Not allowed to add users',403)
+            else: project(d['project'],who,'member')
         # Do not hold the workspace lock during network I/O; check access again below.
         target,verified=github_user(d['username'])
         d={**d,'id':target}
@@ -386,11 +447,11 @@ def workspace_action(req,name,d,identify):
             colors={i:account_color(a,i) for i in (a['users'] if uid==admin else [uid])}
             return dict(user=who, login=a['users'][uid], profile=a.get('profiles',{}).get(uid,{}), admin=uid==admin, users=a['users'] if uid==admin else {}, colors=colors,suggested_color=suggest_color(list(colors.values())),projects=projects(who), keys=[v for v in a['keys'].values() if v['owner']==uid])
         if name in ('read_project','tree','revert_revision','save_picks'):
-            p=project(d['project'],who)
+            p=project(d['project'],who,name)
             if name=='tree': p=ws.tree(p,d,who)
             elif name=='revert_revision': revert_revision(p,d,who)
             elif name=='save_picks': save_picks(p,d,who)
-            return {**p,'display_colors':project_colors(p,a)}
+            return {**p,'display_colors':project_colors(p,a),'permissions':sorted(rights(p,who))}
         if name=='new_account_key':
             require(who['kind']=='human' and d.get('confirm') is True,'Explicit browser authorization required',403)
             raw='bt_'+secrets.token_urlsafe(32);kid=secrets.token_hex(12)
@@ -426,35 +487,55 @@ def workspace_action(req,name,d,identify):
             require(len(display)<=80 and sort in ('recent','name'),'Invalid profile settings')
             a.setdefault('profiles',{})[uid]=dict(github_id=github,display_name=display,sort=sort)
             audit(a,who['id'],'update profile',uid)
-        elif name in ('access','member','rename_project','member_color','delete_project','new_key','revoke'):
-            p=project(d['project'],who); pid=p['id']; manage=manager(p,uid) and (who['kind']=='human' or who.get('scope')=='account')
+        elif name in ('access','member','rename_project','member_color','delete_project','new_key','revoke','member_permissions','key_permissions'):
+            p=project(d['project'],who,name); pid=p['id']; manage=manager(p,uid) and (who['kind']=='human' or who.get('scope')=='account')
             if name=='access':
                 appearance={}
+                if d.get('include_permissions'):
+                    appearance.update(permissions=sorted(rights(p,who)),manage=manage,
+                        member_permissions={k:sorted(member_rights(p,k)) for k in p.get('members',[])})
                 if d.get('include_colors'):
-                    colors=project_colors(p,a);appearance=dict(colors=colors,suggested_color=suggest_color(list(colors.values())))
+                    colors=project_colors(p,a);appearance.update(colors=colors,suggested_color=suggest_color(list(colors.values())))
+                keys=project_keys(a,pid);visible=[]
+                for key in keys.values():
+                    if not manage and not (key['id']==who['id'] if who.get('project') else key['owner']==uid):continue
+                    if d.get('include_permissions'):
+                        agent={**key,'kind':'agent','permissions':key_rights(key,keys)}
+                        key={**key,'permissions':key.get('permissions',KEY_DEFAULT),
+                             'effective_permissions':sorted(rights(p,agent))}
+                    visible.append(key)
                 return dict(members=[dict(id=k,name=a['users'].get(k,k)) for k in p.get('members',[])],
-                            keys=[v for v in a['keys'].values() if v.get('project')==pid and (manage or (v['id']==who['id'] if who['kind']=='agent' and who.get('scope')!='account' else v['owner']==uid))],**appearance)
-            if name=='member':
+                            keys=visible,**appearance)
+            if name=='member_permissions':
                 require(manage,'Owner or administrator required',403)
+                target=d['id'];require(target in p.get('members',[]) and not manager(p,target),'Not an editable member')
+                require('permissions' in d,'Choose permissions')
+                selected=grant(d,RIGHTS);p.setdefault('member_permissions',{})[target]=selected
+                ws.persist(p,dict(action='change member permissions',actor=who,target=target,permissions=selected))
+            elif name=='member':
+                require(manage or (verified and not d.get('remove')),'Only managers can remove members or add by ID',403)
                 target=d['id']; members=p.setdefault('members',[])
                 require(target not in (owner(p)['id'],admin),'Owner and admin access is permanent')
                 if d.get('remove'):
                     require(target in members,'Not a project member'); members.remove(target)
+                    p.get('member_permissions',{}).pop(target,None)
                     a['keys']={k:v for k,v in a['keys'].items() if not (v.get('project')==pid and v['owner']==target)}
                     audit(a,who['id'],'remove project member and keys',dict(project=pid,user=target))
                 else:
+                    selected=grant(d,rights(p,who),MEMBER_DEFAULT)
                     if 'color' in d: color=user_color(d['color'])
-                    if verified and uid==admin and target not in a['users']:
+                    if verified and manage and uid==admin and target not in a['users']:
                         a.setdefault('colors',{})[target]=color if 'color' in d else suggest_color([account_color(a,i) for i in a['users']])
                         a['users'][target]=verified
                         audit(a,who['id'],'invite user',target)
                     require(target in a['users'],'Ask the administrator to invite that GitHub ID to the workspace first')
                     require(target not in members,'Already a member'); members.append(target)
+                    p.setdefault('member_permissions',{})[target]=selected
                     if 'color' in d: p.setdefault('user_colors',{})[target]=color
                     if verified and a['users'][target]!=verified:
                         a['users'][target]=verified
                         audit(a,who['id'],'verify GitHub username',target)
-                ws.persist(p,dict(action='remove member' if d.get('remove') else 'add member',actor=who,target=target))
+                ws.persist(p,dict(action='remove member' if d.get('remove') else 'add member',actor=who,target=target,permissions=p.get('member_permissions',{}).get(target,[])))
             elif name=='member_color':
                 require(manage,'Owner or administrator required',403);target=d['id']
                 require(target in [owner(p)['id'],*p.get('members',[])],'Not a project user')
@@ -473,18 +554,26 @@ def workspace_action(req,name,d,identify):
                 audit(a,who['id'],'delete project',pid)
             elif name=='new_key':
                 raw='bt_'+secrets.token_urlsafe(32)
-                item=dict(id=secrets.token_hex(12),name=label(d['name']),owner=uid,project=pid)
+                item=dict(id=secrets.token_hex(12),name=label(d['name']),owner=uid,project=pid,
+                          permissions=grant(d,rights(p,who),KEY_DEFAULT))
+                if who.get('project'):item['parent']=who['id']
                 a['keys'][digest(raw)]=item
                 audit(a,who['id'],'create project key',dict(project=pid,key=item['id']))
-                return {'token':raw}
+                return {'token':raw,'id':item['id']}
+            elif name=='key_permissions':
+                require(manage,'Owner or administrator required',403)
+                item=next((v for v in a['keys'].values() if v.get('project')==pid and v['id']==d['id']),None)
+                require(item,'Key not available',404);require('permissions' in d,'Choose permissions')
+                item['permissions']=grant(d,member_rights(p,item['owner']))
+                audit(a,who['id'],'change key permissions',dict(project=pid,key=item['id'],permissions=item['permissions']))
             else:
                 token=next((k for k,v in a['keys'].items() if v['id']==d['id'] and v.get('project')==pid and (manage or v['owner']==uid)),None)
-                require(token,'Key not available',404); del a['keys'][token]
+                require(token,'Key not available',404);revoke_branch(a,pid,d['id'])
                 audit(a,who['id'],'revoke key',d['id'])
         elif name == 'create':
             return {'id':ws.create(d['name'],who,principal=principal)}
         elif name == 'clone':
-            source=project(d['project'],who)
+            source=project(d['project'],who,name)
             try:
                 return {'id':ws.clone(source,d['name'],who,principal=principal)}
             except (OSError,subprocess.SubprocessError) as exc:
@@ -590,7 +679,11 @@ async def mcp(req: Request):
     def dispatch():
         with LOCK:
             who=agent_identity(req,accounts())
-            available={n:t for n,t in tools.items() if n not in account_tools or who.get('scope')=='account'}
+            if who.get('scope')=='account':available=tools
+            else:
+                permitted=rights(ws.load(who['project']),who)
+                available={n:t for n,t in tools.items() if n not in account_tools and
+                           (n in ('list_projects','agent_guide') or ACTION_RIGHT.get(n,'read') in permitted)}
         method, ident = d.get('method'), d.get('id'); envelope = dict(jsonrpc='2.0',id=ident)
         if d.get('jsonrpc')!='2.0' or not isinstance(method,str):
             return dict(**envelope,error=dict(code=-32600,message='Invalid request'))

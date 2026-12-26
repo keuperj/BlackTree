@@ -24,12 +24,21 @@ Use the IDs returned, then call `read_project` with `{"project":"<id>"}`. `tools
 
 Example edit: `{"project":"<id>","file":"intro.tex","revision":0,"ops":[{"start":0,"end":0,"text":"Introduction."}],"mode":"guided","human_percent":65}`. Use half-open Unicode code-point offsets, sequential within one call. `polish` revises supplied prose; `guided` uses human direction; `free` requires 0% human input. Preserve unchanged spans with narrow edits.
 
+### Project permissions
+
+`list_projects` and `read_project` include your effective `permissions`. Request `access` with `include_permissions:true` for member and visible key grants, including key `effective_permissions`. `tools/list` reflects a project key’s current rights. Account keys are checked for each project at call time.
+
+* `read` covers viewing, history and compilation. `write` controls file/tree edits and restores; dashboard clones require write. `comment` controls comments, replies and resolution subject to ownership checks.
+* `use_agent` allows `new_key` (including dependent keys); the human owner must also have this permission for any agent to access the project. `add_user` allows `member` by verified GitHub `username` within the workspace. Neither permits editing existing grants. You cannot delegate rights you lack.
+* Supply `permissions` on `member` or `new_key`, e.g. `["read","comment"]`. Omitting it retains compatibility defaults: read/write/comment for keys, plus use_agent for members, capped by the caller. An empty list suspends access. Revoking a parent key revokes dependent keys.
+* Account-delegated managers may replace grants via `member_permissions` or `key_permissions` with `project`, target `id` and `permissions`. Project keys never inherit owner or administrator privileges.
+
 ### Delegated account tools
 
 Ordinary project keys come from **Manage agent keys**. They never inherit account administration. For dashboard work a person must explicitly authorize a separate **Account-delegated MCP key** in Settings. It can act with that account’s current permissions across projects. Both key types are revocable and secrets are shown only on issuance. Never ask for a session cookie. Agent project events retain the named key identity.
 
 * `overview`, `settings`, `user_color`: dashboard, owner profile/preferences, account color. `overview.user` identifies the acting agent; its `owner` is the authorizing account ID. Only admins see the workspace user directory or change others’ colors.
-* `create`, `clone`: new projects belong to the authorizing person. `rename_project`, `delete_project`, `member`, `member_color` require owner/admin rights; deletion requires exact current name. Add by username (verified) or existing ID, remove by ID with `remove:true`.
+* `create`, `clone`: new projects belong to the authorizing person. `rename_project`, `delete_project`, removal through `member`, and `member_color` require owner/admin rights; deletion requires exact current name. Add by username (verified) or existing ID, remove by ID with `remove:true`.
 * `new_key`, `revoke`: issue/revoke project credentials subject to the same visibility and ownership checks as the dashboard. `revoke_account_key` revokes an owned delegation by ID (self-revocation ends future calls).
 * `user`: administrator invites or removes workspace users. `push`: administrator publishes complete project Git history to the server-configured GitHub origin, including deleted material.
 

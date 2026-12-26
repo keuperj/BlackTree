@@ -25,19 +25,55 @@ function usernameForm(submit,suggestion){
   fieldForm(panel,'GitHub username','add',async username=>{status.textContent='Checking GitHub…';try{await submit(username,color.value);}finally{status.textContent='';}},40,'Add GitHub user');
 }
 function managementRow(text,remove){const r=node('div','');r.className='row';r.append(node('span',text));if(remove)r.append(control('delete','Remove '+text,local(remove)));panel.append(r);return r;}
+const projectRights={read:'Read',write:'Write',comment:'Comment',use_agent:'Use agent',add_user:'Add user'};
+function permissionsForm(title,current,ceiling,save){
+  const set=node('fieldset',''),boxes={};set.className='permissions';set.append(node('legend',title));
+  for(const [key,text] of Object.entries(projectRights)){
+    const label=node('label',''),input=node('input','');input.type='checkbox';input.checked=current.includes(key);
+    boxes[key]=input;label.append(input,document.createTextNode(text));set.append(label);
+  }
+  function sync(){for(const [key,b] of Object.entries(boxes)){
+    b.disabled=!ceiling.includes(key)||(key!=='read'&&!boxes.read.checked);
+    if(b.disabled)b.checked=false;
+  }}
+  boxes.read.onchange=sync;sync();
+  const selected=()=>Object.keys(boxes).filter(k=>boxes[k].checked);
+  if(save)set.append(control('save','Save '+title,local(async()=>{
+    const rights=selected();if(rights.length||confirm('Suspend access by clearing Read?'))await save(rights);
+  })));
+  panel.append(set);return selected;
+}
 async function accessDialog(x,type){
-  const members=type==='members',a=await api('access',{project:x.id,include_colors:members});modal(`${members?'Project users':'Agent keys'} — ${x.name}`);
+  const members=type==='members',project=x.id,a=await api('access',{project,include_colors:members,include_permissions:true});
+  modal(`${members?'Project users':'Agent keys'} — ${x.name}`);
+  const refresh=()=>accessDialog(x,type);
+  const saveRights=(item,method)=>async permissions=>{await api(method,{project,id:item.id,permissions});await refresh();};
+  panel.append(node('p','Read allows viewing and compiling. Write and Comment are separate. Use agent allows issuing keys. Add user allows adding invited GitHub accounts. Clear Read to suspend access.'));
   if(members){
-    panel.append(node('p','These contributor colors apply to this project.'));
-    for(const m of [x.owner,...a.members]){const isOwner=m.id===x.owner.id,r=managementRow(`${m.name} · ${isOwner?'owner':m.id}`,!isOwner&&x.manage&&asyncRemoveMember(m));
-      const color=colorPicker(`Project color for ${m.name}`,a.colors[m.id]);color.disabled=!x.manage;r.append(color);
-      if(x.manage)r.append(control('save',`Save color for ${m.name}`,local(async()=>{await api('member_color',{project:x.id,id:m.id,color:color.value});await accessDialog(x,type);})));}
-    function asyncRemoveMember(m){return async()=>{if(confirm(`Remove ${m.name} and revoke their keys for this project?`)){await api('member',{project:x.id,id:m.id,remove:true});await accessDialog(x,type);}};}
-    if(x.manage)usernameForm(async (username,color)=>{await api('member',{project:x.id,username,color});await accessDialog(x,type);},a.suggested_color);
+    for(const m of [x.owner,...a.members]){
+      const isOwner=m.id===x.owner.id,r=managementRow(`${m.name} · ${isOwner?'owner':m.id}`,!isOwner&&a.manage&&asyncRemoveMember(m));
+      const color=colorPicker(`Project color for ${m.name}`,a.colors[m.id]);color.disabled=!a.manage;r.append(color);
+      if(a.manage){
+        r.append(control('save',`Save color for ${m.name}`,local(async()=>{await api('member_color',{project,id:m.id,color:color.value});await refresh();})));
+        if(!isOwner)permissionsForm(`permissions for ${m.name}`,a.member_permissions[m.id],a.permissions,saveRights(m,'member_permissions'));
+      }else if(!isOwner)panel.append(node('p',a.member_permissions[m.id].map(k=>projectRights[k]).join(' · ')||'Suspended'));
+    }
+    function asyncRemoveMember(m){return async()=>{if(confirm(`Remove ${m.name} and revoke their keys for this project?`)){await api('member',{project,id:m.id,remove:true});await refresh();}};}
+    if(a.permissions.includes('add_user')){
+      const selected=permissionsForm('New member permissions',['read','write','comment'],a.permissions);
+      usernameForm(async (username,color)=>{await api('member',{project,username,color,permissions:selected()});await refresh();},a.suggested_color);
+    }
   }else{
-    panel.append(node('p',x.manage?'Keys for this project. New keys belong to you.':'Your keys for this project.'));
-    for(const k of a.keys)managementRow(`${k.name} · owner ${k.owner}`,async()=>{if(confirm(`Revoke ${k.name}?`)){await api('revoke',{project:x.id,id:k.id});await accessDialog(x,type);}});
-    fieldForm(panel,'New agent name','add',async name=>{const r=await api('new_key',{project:x.id,name});await accessDialog(x,type);const label=node('label','Copy this secret now. It will not be shown again.');const input=node('input','');input.readOnly=true;input.value=r.token;label.append(input);panel.append(label);input.focus();input.select();});
+    panel.append(node('p',a.manage?'Keys for this project. New keys belong to you.':'Your keys for this project.'));
+    for(const k of a.keys){
+      managementRow(`${k.name} · owner ${k.owner}`,async()=>{if(confirm(`Revoke ${k.name} and its dependent keys?`)){await api('revoke',{project,id:k.id});await refresh();}});
+      const granted=k.permissions??['read','write','comment'];
+      if(a.manage)permissionsForm(`permissions for ${k.name}`,granted,a.member_permissions[k.owner]??a.permissions,saveRights(k,'key_permissions'));
+      panel.append(node('p','Effective: '+(k.effective_permissions.map(r=>projectRights[r]).join(' · ')||'Suspended')));
+    }
+    if(!a.permissions.includes('use_agent'))return;
+    const selected=permissionsForm('New key permissions',['read','write','comment'],a.permissions);
+    fieldForm(panel,'New agent name','add',async name=>{const r=await api('new_key',{project,name,permissions:selected()});await refresh();const label=node('label','Copy this secret now. It will not be shown again.');const input=node('input','');input.readOnly=true;input.value=r.token;label.append(input);panel.append(label);input.focus();input.select();},120,'Create agent key');
   }
 }
 function deleteDialog(x){modal('Delete project?');panel.append(node('p',`Remove “${x.name}” from the workspace and revoke its agent keys? Type the exact project name to confirm.`));fieldForm(panel,'Confirm project name','delete',async confirm=>{await api('delete_project',{project:x.id,confirm});dialog.close();await landing();});}
@@ -46,7 +82,7 @@ function renderProjects(){
   const rows=[...overview.projects];if(overview.profile.sort==='name')rows.sort((a,b)=>a.name.localeCompare(b.name));
   $('projects').replaceChildren();for(const x of rows){const tr=node('tr',''),td=node('td',''),bar=node('div','');bar.className='actions';
     bar.append(control('open',`Open ${x.name}`,()=>openProject(x.id)),control('members',`Manage users for ${x.name}`,()=>accessDialog(x,'members')),control('keys',`Manage agent keys for ${x.name}`,()=>accessDialog(x,'keys')));
-    bar.append(control('clone',`Clone ${x.name}`,()=>cloneDialog(x)));if(x.manage)bar.append(control('rename',`Rename ${x.name}`,()=>renameDialog(x)),control('delete',`Delete ${x.name}`,()=>deleteDialog(x)));td.append(bar);
+    if(x.permissions.includes('write'))bar.append(control('clone',`Clone ${x.name}`,()=>cloneDialog(x)));if(x.manage)bar.append(control('rename',`Rename ${x.name}`,()=>renameDialog(x)),control('delete',`Delete ${x.name}`,()=>deleteDialog(x)));td.append(bar);
     const time=node('time',new Date(x.last_edit).toLocaleString());time.dateTime=x.last_edit;const date=node('td','');date.append(time);
     tr.append(node('td',x.name),node('td',x.owner.name),date,td);$('projects').append(tr);
   }

@@ -35,7 +35,7 @@ Select text and choose **Comment on selected text**. Posting an anchored comment
 
 Select a local comment to highlight its current passage. Global notes appear first; local notes follow the open file’s source order. Filter by contributor, inclusive UTC dates or scope. If all the selected text disappears, the comment detaches rather than moving to unrelated text.
 
-**Reply to a comment:** click a global or local comment, type in **Write a reply**, and choose **Reply**. Everyone with project access, including agents, can reply as often as needed. Answers appear in order with the author and time. Scroll up for earlier replies. Refresh the project to see new answers from collaborators.
+**Reply to a comment:** click a global or local comment, type in **Write a reply**, and choose **Reply**. Anyone with Comment permission, including agents, can reply as often as needed. Answers appear in order with the author and time. Scroll up for earlier replies. Refresh the project to see new answers from collaborators.
 
 Use the checkmark to resolve a selected comment and close its whole thread. Bulk deletion applies **across the project**, not just the visible file: review the count before confirming. Resolution and deletion remove notes from the active list, not the history. Members may remove their own notes and their agents’ notes; owners and administrators may remove any project comment.
 
@@ -49,7 +49,19 @@ Click the **revision button** to choose a saved revision or diff, then **Open in
 
 ## 6. Share, clone or delegate
 
-- **People button:** owners and administrators can add an invited GitHub user by exact username, set project contributor colors, or remove a member. Removal also revokes that user’s keys for this project. An administrator can invite a new workspace user from Settings or the project dialog.
+Open the people or key button on the dashboard. Choose permissions before adding a person or issuing a project key. The owner or workspace administrator can change existing permissions using the save button beside each group. Refresh after a change; the server checks rights on every request.
+
+| Permission | What it allows |
+| --- | --- |
+| Read | Open saved source, history, comments and PDFs, compile and download. Clearing Read suspends project access. |
+| Write | Edit files and folders, save picks, restore revisions and clone in the dashboard. |
+| Comment | Post and reply, and resolve or delete within the existing ownership rules. Independent of Write. |
+| Use agent | Use agents on this project and issue project keys. For a key, this permits issuing another key. |
+| Add user | Add a verified GitHub username already invited to this workspace. Does not grant removal or permission editing. |
+
+New dashboard grants start with Read, Write and Comment, limited to your own rights. For a reviewer, clear Write. A key cannot exceed its owner's current permissions or those of any issuing key. Removing Use agent suspends dependent access, including account-delegated access to that project. Restoring permissions may reactivate keys; revoke for permanent removal. Owners and administrators retain full access.
+
+- **People button:** owners and administrators can set project contributor colors or remove a member. Removal also revokes that user’s keys for this project. An administrator can invite a new workspace user from Settings or the project dialog.
 - **Key button:** issue a named project key, copy the secret once and store it privately. Use one key per agent. Members manage their own keys; managers can revoke any project key. Configure the client using the [MCP reference](MCP.md).
 - **Account delegation:** only use **Settings → Authorize an account agent** when a trusted agent needs dashboard actions. This key can exercise your permissions across projects, including administrator permissions if you have them. Revoke it from Settings when finished.
 - **Clone:** the overlapping squares copy saved files, comments, provenance and Git history to an independent project you own. Members, keys and remotes do not follow. **Delete project** requires the exact project name and does not delete a published remote.

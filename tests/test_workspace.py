@@ -125,7 +125,77 @@ def test_agent_review_workflow(client):
     assert call('delete_comments',**project,version=notes['version'],ids=[note['id']])['isError']
     decoded(call('delete_comments',**project,version=len(p['events']),ids=[note['id']]))
     assert not decoded(call('list_comments',**project))['comments']
-    assert decoded(call('read_project',**project))==api('read_project',**project)
+    agent=decoded(call('read_project',**project));human=api('read_project',**project)
+    assert set(agent.pop('permissions'))==set(s.KEY_DEFAULT)
+    assert set(human.pop('permissions'))==set(s.RIGHTS)
+    assert agent==human
+
+
+def test_fine_grained_member_rights(client,monkeypatch):
+    def post(endpoint,**d):return client.post('/api/'+endpoint,json=d)
+    pid=post('create',name='Paper').json()['id'];project=dict(project=pid)
+    for uid in ('71','72'):post('user',id=uid).raise_for_status()
+    s.sessions['member']=(time.time()+60,'71')
+    def as_user(session):client.cookies.set('__Host-session',session)
+    def change(*permissions):
+        as_user('session');post('member_permissions',**project,id='71',permissions=list(permissions)).raise_for_status();as_user('member')
+    for invalid in (['write'],['read','admin'],['read','read'],'read',None):
+        assert post('member',**project,id='71',permissions=invalid).status_code==400
+    post('member',**project,id='71',permissions=['read','comment']).raise_for_status()
+    as_user('member');assert post('read_project',**project).is_success
+    post('comment',**project,text='Please review').raise_for_status()
+    for op in ('edit_file','tree','save_picks','revert_revision','clone','member','new_key','member_permissions'):
+        assert post(op,**project,id='71',permissions=list(s.RIGHTS)).status_code==403
+    delegated=post('new_account_key',name='Account',confirm=True).json()['token']
+    _,call=mcp_client(client,delegated)
+    assert decoded(call('list_projects'))==[] and call('read_project',**project)['isError']
+    change('read','write','use_agent')
+    post('edit_file',**project,file='part.tex',revision=0,ops=[dict(start=0,end=0,text='Intro')]).raise_for_status()
+    for op in ('comment','reply_comment','delete_comments'):
+        assert post(op,**project,text='No').status_code==403
+    assert call('comment',**project,text='Denied')['isError']
+    assert post('new_key',**project,name='Escalation',permissions=['read','comment']).status_code==403
+    key=post('new_key',**project,name='Editor',permissions=['read','write']).json()
+    _,editor=mcp_client(client,key['token'])
+    assert 'write' in decoded(editor('read_project',**project))['permissions']
+    assert post('key_permissions',**project,id=key['id'],permissions=['read']).status_code==403
+    change('read','use_agent');assert decoded(editor('read_project',**project))['permissions']==['read']
+    change('read','add_user');assert editor('read_project',**project)['isError']
+    monkeypatch.setattr(s,'github_user',lambda username:('72','Guest'))
+    assert post('member',**project,id='72').status_code==403
+    assert post('member',**project,username='Guest',permissions=['read','write']).status_code==403
+    post('member',**project,username='Guest',permissions=['read']).raise_for_status()
+    assert post('member',**project,id='72',remove=True).status_code==403
+    change();assert post('list_projects').json()==[] and post('read_project',**project).status_code==404
+    assert client.post('/preview/'+pid).status_code==404
+
+
+def test_project_key_delegation_limits(client,monkeypatch):
+    def api(endpoint,**d):
+        r=client.post('/api/'+endpoint,json=d);r.raise_for_status();return r.json()
+    pid=api('create',name='Agents')['id'];project=dict(project=pid)
+    other=api('create',name='Private')['id'];api('user',id='71')
+    parent=api('new_key',**project,name='Parent',permissions=['read','comment','add_user','use_agent'])
+    rpc,call=mcp_client(client,parent['token'])
+    names={t['name'] for t in rpc('tools/list',{}).json()['result']['tools']}
+    assert {'member','new_key','reply_comment'}<=names and not {'edit_file','tree','key_permissions','user'}&names
+    monkeypatch.setattr(s,'github_user',lambda username:('71','Writer'))
+    assert call('member',project=other,username='Writer')['isError']
+    assert call('member',**project,username='Writer',permissions=['read','write'])['isError']
+    decoded(call('member',**project,username='Writer',permissions=['read']))
+    assert call('member',**project,id='71',remove=True)['isError']
+    assert call('new_key',**project,name='Bad',permissions=['read','write'])['isError']
+    child=decoded(call('new_key',**project,name='Child',permissions=['read','comment']))
+    child_rpc,answer=mcp_client(client,child['token'])
+    decoded(answer('comment',**project,text='Before restriction'))
+    api('key_permissions',**project,id=parent['id'],permissions=['read','use_agent'])
+    assert answer('comment',**project,text='After restriction')['isError']
+    info=api('access',**project,include_permissions=True)
+    assert info['member_permissions']['71']==['read']
+    assert all(k['effective_permissions']==['read'] for k in info['keys'] if k['id']==child['id'])
+    api('key_permissions',**project,id=parent['id'],permissions=[])
+    assert decoded(answer('list_projects'))==[] and call('read_project',**project)['isError']
+    api('revoke',**project,id=parent['id']);assert child_rpc('tools/list',{}).status_code==401
 
 
 def test_delegation_permissions(client):
