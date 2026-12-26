@@ -119,6 +119,17 @@ Start Docker and give the **BlackTree service account** access to its daemon. Th
 
 Each GitHub user and each individual agent key gets a separate non-root worker. Successive jobs reuse that worker but unpack a fresh snapshot of saved files into a temporary directory. The default recipe uses pdfLaTeX through `latexmk` (including bibliography passes), with shell escape and project RC files disabled. The image includes scientific, publishing, graphics, font and language packages plus XeTeX, LuaTeX, BibTeX and Biber. The UI currently targets `main.tex` and text-based project files.
 
+**Rootless Docker (Linux).** Install Docker Engine in rootless mode for the account running BlackTree; it does not need membership in the system `docker` group. Start the user daemon and launch BlackTree as that same account:
+
+```sh
+systemctl --user start docker
+BLACKTREE_DOCKER_MODE=rootless python -m blacktree
+```
+
+In this mode, an explicit `DOCKER_CONTEXT` wins over `DOCKER_HOST`; without either, BlackTree uses `$XDG_RUNTIME_DIR/docker.sock` (or `/run/user/<uid>/docker.sock`). For example, set `DOCKER_CONTEXT=rootless` to use that named context. Set these variables in the BlackTree service environment if running under systemd. To prewarm the image, select the same endpoint for `docker build`. Restart BlackTree after changing daemon settings.
+
+BlackTree verifies the rootless daemon at first use and requires cgroup v2/systemd with delegated CPU, memory and PID controllers. It does not remove resource limits or fall back to a rootful socket. Browser and MCP builds, idle cleanup, PDF rendering and thumbnails all use the same endpoint. With `BLACKTREE_DOCKER_MODE` unset, Docker's existing CLI configuration is unchanged.
+
 Set `BLACKTREE_COMPILE_TIMEOUT` (seconds, default `90`) and `BLACKTREE_COMPILER_IDLE` (seconds, default `300`) before starting BlackTree. An overdue compile is terminated by removing its worker. Idle workers are removed automatically; a finite container lifetime also protects against abandoned workers after a server crash. At most two jobs run concurrently, one per identity, with up to 16 warm workers per server process. A busy response means retry later. The first image build has a separate one-hour limit.
 
 ## Connect an agent

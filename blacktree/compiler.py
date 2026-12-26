@@ -1,11 +1,13 @@
 """Per-principal Docker workers. No project, credentials or Docker socket mounts."""
 import io
+import json
 import os
 import re
 import subprocess
 import tarfile
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from threading import Lock, Timer
 
@@ -40,9 +42,36 @@ else cat main.pdf; fi
 '''
 
 
+@lru_cache(maxsize=1)
+def docker_command():
+    mode=os.getenv('BLACKTREE_DOCKER_MODE','default')
+    require(mode in ('default','rootless'),'BLACKTREE_DOCKER_MODE must be default or rootless',503)
+    if mode=='default': return ('docker',)
+    # Pin every command, including idle cleanup and PDF rendering, to the
+    # selected endpoint. Do not retry on the system daemon if it is down.
+    if context:=os.getenv('DOCKER_CONTEXT'):
+        command=('docker','--context',context)
+    else:
+        host=os.getenv('DOCKER_HOST')
+        if not host:
+            runtime=Path(os.getenv('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
+            require(runtime.is_absolute(),'XDG_RUNTIME_DIR must be absolute',503)
+            host='unix://'+str(runtime/'docker.sock')
+        command=('docker','--host',host)
+    info=subprocess.run([*command,'info','--format','{{json .}}'],capture_output=True,timeout=15)
+    checked(info,'Cannot reach rootless Docker; start the user daemon or check DOCKER_CONTEXT / DOCKER_HOST')
+    try: caps=json.loads(info.stdout)
+    except ValueError as exc: raise Problem(503,'Cannot read rootless Docker capabilities') from exc
+    require('name=rootless' in caps.get('SecurityOptions',[]),'Selected Docker daemon is not rootless',503)
+    require(str(caps.get('CgroupVersion'))=='2' and caps.get('CgroupDriver')=='systemd'
+            and all(caps.get(key) for key in ('MemoryLimit','PidsLimit','CpuCfsQuota','CpuCfsPeriod')),
+            'Rootless Docker requires cgroup v2 with systemd and delegated memory, pids and cpu controllers',503)
+    return command
+
+
 def docker(*args, timeout=15, data=None):
     try:
-        return subprocess.run(['docker', *args], input=data, capture_output=True, timeout=timeout)
+        return subprocess.run([*docker_command(), *args], input=data, capture_output=True, timeout=timeout)
     except OSError as exc:
         raise Problem(503,'Docker CLI unavailable to the BlackTree server') from exc
 

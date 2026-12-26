@@ -1,4 +1,5 @@
 import io
+import json
 import subprocess
 import tarfile
 
@@ -6,6 +7,43 @@ import pytest
 
 from blacktree import compiler as c
 from blacktree.store import Problem
+
+
+@pytest.fixture
+def docker_cli(monkeypatch):
+    c.docker_command.cache_clear()
+    for key in ('BLACKTREE_DOCKER_MODE','DOCKER_CONTEXT','DOCKER_HOST','XDG_RUNTIME_DIR'):
+        monkeypatch.delenv(key,raising=False)
+    caps=dict(SecurityOptions=['name=rootless'],CgroupVersion='2',CgroupDriver='systemd',
+              MemoryLimit=True,PidsLimit=True,CpuCfsQuota=True,CpuCfsPeriod=True)
+    calls=[]
+    def run(argv,**kwargs):
+        calls.append(argv);return subprocess.CompletedProcess(argv,0,json.dumps(caps).encode(),b'')
+    monkeypatch.setattr(c.subprocess,'run',run)
+    yield calls,caps
+    c.docker_command.cache_clear()
+
+
+@pytest.mark.parametrize('context,host,runtime',[(None,None,None),(None,None,'/tmp/test-runtime'),
+                        (None,'unix:///custom/daemon.sock',None),('rootless','unix:///ignored',None)])
+def test_rootless_endpoint(monkeypatch,docker_cli,context,host,runtime):
+    calls,_=docker_cli;monkeypatch.setenv('BLACKTREE_DOCKER_MODE','rootless')
+    for key,val in [('DOCKER_CONTEXT',context),('DOCKER_HOST',host),('XDG_RUNTIME_DIR',runtime)]:
+        if val: monkeypatch.setenv(key,val)
+    prefix=['docker','--context',context] if context else ['docker','--host',host or 'unix://'+(runtime or f'/run/user/{c.os.getuid()}')+'/docker.sock']
+    c.docker('image','inspect',c.IMAGE);c.docker('rm','-f','worker')
+    assert calls==[prefix+['info','--format','{{json .}}'],prefix+['image','inspect',c.IMAGE],prefix+['rm','-f','worker']]
+
+
+@pytest.mark.parametrize('bad',[dict(SecurityOptions=[]),dict(CgroupDriver='none'),dict(MemoryLimit=False),dict(CpuCfsQuota=False),dict(PidsLimit=False)])
+def test_rootless_refuses_unsafe_daemon(monkeypatch,docker_cli,bad):
+    calls,caps=docker_cli;caps.update(bad);monkeypatch.setenv('BLACKTREE_DOCKER_MODE','rootless')
+    with pytest.raises(Problem): c.docker('run','image')
+    assert len(calls)==1 and 'info' in calls[0]
+
+
+def test_default_docker_cli(docker_cli):
+    calls,_=docker_cli;c.docker('info');assert calls==[['docker','info']]
 
 
 def test_diagnostic_locations():
