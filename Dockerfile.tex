@@ -3,6 +3,6 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       texlive-latex-extra texlive-pictures texlive-science texlive-publishers \
       texlive-humanities texlive-bibtex-extra texlive-fonts-recommended \
       texlive-xetex texlive-luatex texlive-lang-european texlive-lang-cjk \
-      fonts-dejavu-core fonts-lmodern latexmk biber \
+      fonts-dejavu-core fonts-lmodern latexmk biber poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 USER 65534:65534

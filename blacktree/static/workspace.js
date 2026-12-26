@@ -5,7 +5,7 @@ let compileResult=null,reportKind=null,lastPdf=false;
 workspaceIcons.warning='M12 2 2 21h20L12 2z M12 9v5m0 3v.1';workspaceIcons.error='M8 2h8l6 6v8l-6 6H8l-6-6V8z M12 7v7m0 3v.1';
 function clearPreview(){
   compileResult=null;reportKind=null;lastPdf=false;renderReport();
-  previewRequest?.abort();previewRequest=null;$('pdf').removeAttribute('src');
+  previewRequest?.abort();previewRequest=null;resetPdfViewer();
   if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=null;$('compileState').textContent='';$('compile').disabled=false;
 }
 function leaveWorkspace(){opening++;historyRequest++;clearPreview();show('projectHeading',false);}
@@ -15,9 +15,9 @@ async function compilePreview(){
   const project=p.id;try{
     const paths=Object.keys(drafts).filter(f=>drafts[f].ops.length);if(paths.length){$('compileState').textContent='Saving edits…';await saveFiles(paths);}
     if(task!==previewRequest)return;$('compileState').textContent='Compiling…';
-    const r=await fetch('/preview/'+project,{method:'POST',headers:{Accept:'application/json'},signal:task.signal});const data=await r.json();if(task!==previewRequest)return;
+    const r=await fetch('/preview/'+project,{method:'POST',headers:{Accept:'application/json','X-BlackTree-Viewer':'1'},signal:task.signal});const data=await r.json();if(task!==previewRequest)return;
     if(!data.report)throw Error(data.error||'Compilation failed');compileResult=data.report;reportKind=null;
-    if(data.pdf){const bytes=Uint8Array.from(atob(data.pdf),ch=>ch.charCodeAt(0));if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));$('pdf').src=pdfURL;lastPdf=true;}
+    if(data.pdf){const bytes=Uint8Array.from(atob(data.pdf),ch=>ch.charCodeAt(0));if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));loadPdfViewer(data.viewer,data.report.revisions);lastPdf=true;}
     $('compileState').textContent=data.pdf?'':('Compilation failed. Open the error report.'+(lastPdf?' Showing the previous PDF.':''));renderReport();
   }catch(e){if(previewRequest===task)$('compileState').textContent=e.message;}
   finally{if(previewRequest===task){previewRequest=null;$('compile').disabled=false;}}

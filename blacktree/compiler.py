@@ -1,6 +1,7 @@
 """Per-principal Docker workers. No project, credentials or Docker socket mounts."""
 import io
 import os
+import re
 import subprocess
 import tarfile
 import time
@@ -8,12 +9,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock, Timer
 
+from .pdfviewer import source_boxes
 from .diagnostics import parse_log
 from .store import Problem, filename, require
 
 ROOT = Path(__file__).resolve().parent.parent
 # Version the image so installations with the former minimal image rebuild once.
-IMAGE = 'blacktree-tex:workspace-v1'
+IMAGE = 'blacktree-tex:viewer-v2'
 JOB = '''set -eu
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
@@ -21,13 +23,20 @@ cd "$dir"
 export HOME="$dir" TEXMFVAR="$dir/.tex-cache" openin_any=p openout_any=p
 tar -xf -
 rc=0
-latexmk -norc -pdf -no-shell-escape -interaction=nonstopmode -file-line-error main.tex >compile.log 2>&1 || rc=$?
+latexmk -norc -synctex=-1 -pdf -no-shell-escape -interaction=nonstopmode -file-line-error main.tex >compile.log 2>&1 || rc=$?
 if test -f main.log; then cat main.log >&2; else cat compile.log >&2; fi
 if test -f main.blg; then cat main.blg >&2; fi
 if test "$rc" != 0; then tail -n 12 compile.log >&2; exit 42; fi
 test -s main.pdf || { echo 'No PDF pages produced' >&2; exit 42; }
 test "$(wc -c <main.pdf)" -le 16777216 || { echo 'PDF exceeds 16 MiB' >&2; exit 42; }
-cat main.pdf
+if test "${1:-}" = viewer; then
+  pages=$(pdfinfo main.pdf | awk '/^Pages:/ {print $2}')
+  pdfinfo -f 1 -l "$pages" main.pdf | grep -E '^Page +[0-9]+ size:' > sizes.txt
+  test -f main.synctex || : >main.synctex
+  test "$(wc -c <main.synctex)" -le 16777216 || : >main.synctex
+  printf '%s %s\\n' "$(wc -c <main.pdf)" "$(wc -c <sizes.txt)"
+  cat main.pdf sizes.txt main.synctex
+else cat main.pdf; fi
 '''
 
 
@@ -108,7 +117,7 @@ class Compiler:
             w = self.workers[key] = Worker(cid,start+lifetime)
             return w
 
-    def compile(self,who,files):
+    def compile(self,who,files,*,viewer=False):
         key = (who['kind'],who['id'])
         with self.lock:
             require(key not in self.active and len(self.active)<2, 'Compiler busy; retry shortly',429)
@@ -119,7 +128,7 @@ class Compiler:
             data = snapshot(files)
             self.image()
             w = self.worker(key)
-            result = docker('exec','-i',w.cid,'sh','-c',JOB,data=data,timeout=self.timeout)
+            result = docker('exec','-i',w.cid,'sh','-c',JOB,'job',*(['viewer'] if viewer else []),data=data,timeout=self.timeout)
             reusable = result.returncode in (0,42)
             require(result.returncode in (0,42),'TeX worker stopped unexpectedly',503)
             log=result.stderr.decode(errors='replace');issues=parse_log(log,files)
@@ -127,7 +136,13 @@ class Compiler:
                 if not any(x['severity']=='error' for x in issues):
                     message='No pages to preview.' if 'No pages of output.' in log else (log.strip().splitlines() or ['Compilation failed'])[-1]
                     issues.append(dict(severity='error',message=message,file=None,line=None,end_line=None))
-                return None,issues
+                return (None,issues,None) if viewer else (None,issues)
+            if viewer:
+                header,body=result.stdout.split(b'\n',1);size,meta=map(int,header.split());pdf=body[:size]
+                require(pdf.startswith(b'%PDF-'),'Invalid compiled PDF',503)
+                pages=[[float(w),float(h)] for w,h in re.findall(rb'Page +\d+ size:\s+([\d.]+) x ([\d.]+)',body[size:size+meta])]
+                require(pages,'Missing PDF page dimensions',503)
+                return pdf,issues,dict(pages=pages,boxes=source_boxes(body[size+meta:],files))
             require(result.stdout.startswith(b'%PDF-'),'TeX worker returned invalid output',503)
             return result.stdout,issues
         except subprocess.TimeoutExpired as exc:

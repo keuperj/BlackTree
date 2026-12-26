@@ -8,6 +8,7 @@ import re
 import secrets
 import subprocess
 import time
+from threading import BoundedSemaphore
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
@@ -17,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from .compiler import Compiler
+from .compiler import Compiler, IMAGE, docker
 from .store import splice, LOCK, Problem, Workspace, label, require, stamp, write
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -86,7 +87,7 @@ async def headers(req, call_next):
     if (req.method == 'POST' and req.url.path != '/mcp' and req.headers.get('origin') != origin) or (req.headers.get('origin') not in (None, origin)):
         return JSONResponse({'error':'Unexpected origin'}, status_code=403)
     r = await call_next(req)
-    r.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'self'; base-uri 'none'"})
+    r.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; img-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'self'; base-uri 'none'"})
     return r
 
 
@@ -493,29 +494,58 @@ def latest_report(pid):
     return json.loads(path.read_text()) if path.exists() else dict(status='not_compiled',diagnostics=[],revisions={})
 
 
-def build_project(pid,who):
+viewer_cache={}
+render_slots=BoundedSemaphore(2)
+
+
+def build_project(pid,who,viewer=False):
     with LOCK:
         files=project(pid,who)['files']
-    status=200
+    status=200;view=None
     try:
-        pdf,issues=compiler.compile(who,files)
+        if viewer: pdf,issues,view=compiler.compile(who,files,viewer=True)
+        else: pdf,issues=compiler.compile(who,files)
         if pdf is None: status=422
     except Problem as exc:
         pdf=None;status=exc.status;issues=[dict(severity='error',message=str(exc),file=None,line=None,end_line=None)]
     report=dict(status='success' if pdf else 'failed',completed=stamp(),diagnostics=issues,revisions={f:v['revision'] for f,v in files.items()})
     with LOCK:
         path=report_path(pid);path.parent.mkdir(exist_ok=True);write(path,report)
-    return pdf,report,status
+        if view:
+            token=secrets.token_urlsafe(24);view['token']=token
+            if len(viewer_cache)>=16: viewer_cache.pop(next(iter(viewer_cache)))
+            viewer_cache[token]=(pid,pdf,len(view['pages']))
+    return (pdf,report,status,view) if viewer else (pdf,report,status)
 
 
 @app.post('/preview/{pid}')
 def preview(pid: str, req: Request):
     with LOCK: who=human(req,accounts())
+    if req.headers.get('x-blacktree-viewer')=='1':
+        pdf,report,status,view=build_project(pid,who,viewer=True)
+        return JSONResponse(dict(report=report,pdf=base64.b64encode(pdf).decode() if pdf else None,viewer=view),status_code=status)
     pdf,report,status=build_project(pid,who)
     if req.headers.get('accept')=='application/json':
         return JSONResponse(dict(report=report,pdf=base64.b64encode(pdf).decode() if pdf else None),status_code=status)
     if not pdf: return JSONResponse(dict(error=next(x['message'] for x in report['diagnostics'] if x['severity']=='error'),report=report),status_code=status)
     return Response(pdf,media_type='application/pdf')
+
+
+@app.post('/preview/{pid}/page/{token}/{page}')
+def preview_page(pid:str,token:str,page:int,req:Request):
+    with LOCK:
+        project(pid,human(req,accounts()));entry=viewer_cache.get(token)
+        require(entry and entry[0]==pid,'Preview expired. Compile again.',404)
+        _,pdf,count=entry;require(1<=page<=count,'Unknown PDF page',404)
+    require(render_slots.acquire(blocking=False),'Viewer busy. Retry shortly.',429)
+    try:
+        result=docker('run','--rm','-i','--network=none','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges',
+                      '--user=65534:65534','--memory=384m','--cpus=1','--pids-limit=32','--tmpfs','/tmp:rw,noexec,nosuid,nodev,size=32m',
+                      IMAGE,'timeout','20','pdftoppm','-png','-scale-to','1800','-singlefile','-f',str(page),'-l',str(page),'-',data=pdf,timeout=30)
+        require(result.returncode==0 and result.stdout.startswith(b'\x89PNG'),'Could not render PDF page',422)
+        return Response(result.stdout,media_type='image/png')
+    except subprocess.TimeoutExpired as exc: raise Problem(504,'PDF page rendering timed out') from exc
+    finally: render_slots.release()
 
 
 def schema(props):

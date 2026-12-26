@@ -99,3 +99,5 @@ dialog .inline-action input{height:2.6rem;min-width:0}
 .pick-preview{max-height:42vh;overflow:auto;white-space:pre}
 
 #compileWarning{background:#ffdf71;color:#302600}#compileError{background:#b01d28;color:white}#projectHeading [aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px}#compileReport{padding:.75rem;overflow:auto}#compileReport li{margin:.5rem 0;overflow-wrap:anywhere}#compileReport button{text-align:left;white-space:pre-wrap}
+
+#pdf{display:flex;flex-direction:column;min-height:0}#pdfTools{gap:.2rem;padding:.25rem;flex:none}#pdfTools input{width:3.6rem}#pdfTools button,#pdfDownload{padding:.2rem .4rem}#pdfScroll{overflow:auto;flex:1;background:#e6e6e6;min-height:0}#pdfSheet{position:relative;margin:0 auto;background:white}#pdfImage{display:block;width:100%;height:100%}#pdfMark{position:absolute;background:rgb(255 194 43 / 40%);outline:2px solid #aa6700;pointer-events:none}#pageStatus{margin:0}#pageStatus:not(:empty){padding:.35rem}

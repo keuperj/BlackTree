@@ -86,6 +86,18 @@ def test_shared_compile_report(client,monkeypatch):
     assert rpc('compile_project',pid)['content'][0]['type']=='resource' and read()['diagnostics']==[]
 
 
+def test_pdf_page_access(client,monkeypatch):
+    pid=client.post('/api/create',json={'name':'Viewer'}).json()['id']
+    other=client.post('/api/create',json={'name':'Other'}).json()['id']
+    meta=dict(pages=[[600,800]],boxes=[])
+    monkeypatch.setattr(s.compiler,'compile',lambda who,files,viewer:(b'%PDF-test',[],meta))
+    monkeypatch.setattr(s,'viewer_cache',{})
+    token=client.post('/preview/'+pid,headers={'X-BlackTree-Viewer':'1'}).json()['viewer']['token']
+    def page(project,n):return client.post(f'/preview/{project}/page/{token}/{n}')
+    assert page(other,1).status_code==404 and page(pid,2).status_code==404
+    client.cookies.clear();assert page(pid,1).status_code==401
+
+
 def test_pages(client):
     for path in ['/','/settings','/static/app.js','/static/dashboard.js','/static/app.css']:
         assert client.get(path).status_code==200

@@ -26,6 +26,13 @@ Warning--empty year in sample
     assert all(x['file']=='chapters/one.tex' for x in issues[:4])
 
 
+def test_synctex_project_locations():
+    from blacktree.pdfviewer import source_boxes
+    files={'parts/text.tex':{'text':'one\ntwo'}}
+    raw=b'Input:7:/tmp/job/./parts/text.tex\nInput:8:/usr/share/base.cls\n{2\n(7,2:657818,6578180:100,100,0\nx7,2:1315636,6578180\nx8,2:1315636,6578180\nx7,99:1315636,6578180\n}2\n'
+    assert source_boxes(raw,files)==[[2,'parts/text.tex',2,10,91,10,12]]
+
+
 def test_workers(monkeypatch):
     calls=[]; images=set(); live=set(); jobs=[]
     def fake(*args,timeout=15,data=None):

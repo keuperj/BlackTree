@@ -113,7 +113,9 @@ Compile `main.tex` for the paper, then open `sections/experiment.tex` and select
 
 ### LaTeX workers
 
-Start Docker and give the **BlackTree service account** access to its daemon. The first compilation builds `blacktree-tex:workspace-v1` from `Dockerfile.tex`; allow time, disk space and network access for the build. To prewarm the image or rebuild it after changing the Dockerfile, run `docker build -t blacktree-tex:workspace-v1 - < Dockerfile.tex` from the repository root. Worker containers themselves have no network, host mounts or Docker socket.
+The built-in PDF viewer renders pages on demand. Use the arrows or page number to navigate, +/− to zoom, **Fit width** to follow pane resizing, and **Download** for the original PDF. Double-click a typeset source line to highlight its rendered passage, or double-click PDF text to open and select its source line (including files included from `main.tex`). Links use the last successful build’s SyncTeX map; blank space, non-typeset commands and generated material may have no source location. Recompile after source changes. The on-screen pages are raster previews, not a selectable PDF text layer.
+
+Start Docker and give the **BlackTree service account** access to its daemon. The first compilation builds `blacktree-tex:viewer-v2` from `Dockerfile.tex`; allow time, disk space and network access for the build. To prewarm the image or rebuild it after changing the Dockerfile, run `docker build -t blacktree-tex:viewer-v2 - < Dockerfile.tex` from the repository root. Worker containers themselves have no network, host mounts or Docker socket.
 
 Each GitHub user and each individual agent key gets a separate non-root worker. Successive jobs reuse that worker but unpack a fresh snapshot of saved files into a temporary directory. The default recipe uses pdfLaTeX through `latexmk` (including bibliography passes), with shell escape and project RC files disabled. The image includes scientific, publishing, graphics, font and language packages plus XeTeX, LuaTeX, BibTeX and Biber. The UI currently targets `main.tex` and text-based project files.
 
