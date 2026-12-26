@@ -532,7 +532,7 @@ def preview(pid: str, req: Request):
 
 
 @app.post('/preview/{pid}/page/{token}/{page}')
-def preview_page(pid:str,token:str,page:int,req:Request):
+def preview_page(pid:str,token:str,page:int,req:Request,thumbnail:bool=False):
     with LOCK:
         project(pid,human(req,accounts()));entry=viewer_cache.get(token)
         require(entry and entry[0]==pid,'Preview expired. Compile again.',404)
@@ -541,7 +541,7 @@ def preview_page(pid:str,token:str,page:int,req:Request):
     try:
         result=docker('run','--rm','-i','--network=none','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges',
                       '--user=65534:65534','--memory=384m','--cpus=1','--pids-limit=32','--tmpfs','/tmp:rw,noexec,nosuid,nodev,size=32m',
-                      IMAGE,'timeout','20','pdftoppm','-png','-scale-to','1800','-singlefile','-f',str(page),'-l',str(page),'-',data=pdf,timeout=30)
+                      IMAGE,'timeout','20','pdftoppm','-png','-scale-to','160' if thumbnail else '1800','-singlefile','-f',str(page),'-l',str(page),'-',data=pdf,timeout=30)
         require(result.returncode==0 and result.stdout.startswith(b'\x89PNG'),'Could not render PDF page',422)
         return Response(result.stdout,media_type='image/png')
     except subprocess.TimeoutExpired as exc: raise Problem(504,'PDF page rendering timed out') from exc

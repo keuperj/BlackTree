@@ -1,15 +1,28 @@
 'use strict';
+Object.assign(workspaceIcons,{thumbs:'M3 3h18v18H3z M9 3v18 M5 7h2m-2 5h2m-2 5h2',prevPage:'M15 5l-7 7 7 7',nextPage:'M9 5l7 7-7 7',zoomOut:'M10 3a7 7 0 1 0 .1 0 M7 10h6m2 5 6 6',zoomIn:'M10 3a7 7 0 1 0 .1 0 M7 10h6m-3-3v6m5 2 6 6',fitWidth:'M3 4v16m18-16v16 M6 12h12m-9-3-3 3 3 3m6-6 3 3-3 3',pdfDownload:'M12 3v12m-5-5 5 5 5-5 M4 16v5h16v-5'});
 let viewer=null,pageJob=0;
+const rail=$('pdfThumbs');let thumbsOpen=true;
+bind('pdfThumbToggle',()=>{thumbsOpen=!thumbsOpen;rail.hidden=!thumbsOpen;$('pdfThumbToggle').setAttribute('aria-pressed',String(thumbsOpen));if(thumbsOpen)selectThumbnail(viewer.page);});
+function selectThumbnail(page){const btn=rail.children[page-1];if(!btn)return;rail.querySelector('[aria-current]')?.removeAttribute('aria-current');btn.setAttribute('aria-current','page');
+  if(!rail.hidden){const r=rail.getBoundingClientRect(),b=btn.getBoundingClientRect();if(b.top<r.top)rail.scrollTop+=b.top-r.top;else if(b.bottom>r.bottom)rail.scrollTop+=b.bottom-r.bottom;}}
+function initThumbnails(v){rail.hidden=!thumbsOpen;v.thumbURLs=[];v.thumbAbort=new AbortController();const visible=new Set();let busy=false;
+  async function pump(){if(busy)return;busy=true;try{for(const btn of visible){if(viewer!==v||rail.hidden)break;visible.delete(btn);const img=btn.firstChild;if(img.hasAttribute('src'))continue;
+      try{const r=await fetch(`/preview/${v.project}/page/${v.token}/${btn.dataset.page}?thumbnail=true`,{method:'POST',signal:v.thumbAbort.signal});if(!r.ok)throw Error('Preview unavailable');const blob=await r.blob();if(viewer!==v)break;const url=URL.createObjectURL(blob);v.thumbURLs.push(url);img.src=url;}
+      catch{if(viewer===v)btn.title=`Page ${btn.dataset.page} (thumbnail unavailable)`;}
+    }}finally{busy=false;}}
+  v.observer=new IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting)visible.add(e.target);else visible.delete(e.target);}void pump();},{root:rail});
+  const fragment=document.createDocumentFragment();v.pages.forEach(([w,h],i)=>{const page=i+1,b=button('',()=>displayPage(page)),img=node('img','');img.alt='';img.style.aspectRatio=`${w}/${h}`;b.dataset.page=page;b.title=`Go to page ${page}`;b.setAttribute('aria-label',b.title);b.append(img,node('span',String(page)));fragment.append(b);v.observer.observe(b);});rail.append(fragment);
+}
 const sheet=$('pdfSheet'),viewport=$('pdfScroll'),pageImage=$('pdfImage'),mark=$('pdfMark');
-function resetPdfViewer(){pageJob++;if(viewer)for(const url of viewer.cache.values())URL.revokeObjectURL(url);viewer=null;
+function resetPdfViewer(){pageJob++;if(viewer){viewer.observer.disconnect();viewer.thumbAbort.abort();for(const url of [...viewer.cache.values(),...viewer.thumbURLs])URL.revokeObjectURL(url);}viewer=null;rail.replaceChildren();rail.hidden=true;
   pageImage.removeAttribute('src');sheet.hidden=true;mark.hidden=true;show('pdfTools',false);$('pageStatus').textContent='';$('pdfDownload').removeAttribute('href');}
 function loadPdfViewer(meta,revisions){resetPdfViewer();if(!meta?.pages.length)return;
-  viewer={...meta,revisions,page:1,zoom:null,cache:new Map(),project:p.id};$('pdfDownload').href=pdfURL;show('pdfTools',true);void displayPage(1);}
+  viewer={...meta,revisions,page:1,zoom:null,cache:new Map(),project:p.id};$('pdfDownload').href=pdfURL;show('pdfTools',true);initThumbnails(viewer);void displayPage(1);}
 function sizePage(){if(!viewer||!viewport.clientWidth)return;const [w,h]=viewer.pages[viewer.page-1],width=viewer.zoom===null?viewport.clientWidth:w*viewer.zoom;
   sheet.style.width=width+'px';sheet.style.height=width*h/w+'px';}
 new ResizeObserver(sizePage).observe(viewport);
 async function displayPage(number,box=null){const v=viewer;if(!v)return;const page=Math.max(1,Math.min(v.pages.length,Math.round(number)||1)),job=++pageJob;
-  v.page=page;$('pdfPage').value=page;$('pdfPage').max=v.pages.length;$('pdfCount').textContent=`/ ${v.pages.length}`;$('pdfPrev').disabled=page===1;$('pdfNext').disabled=page===v.pages.length;
+  v.page=page;selectThumbnail(page);$('pdfPage').value=page;$('pdfPage').max=v.pages.length;$('pdfCount').textContent=`/ ${v.pages.length}`;$('pdfPrev').disabled=page===1;$('pdfNext').disabled=page===v.pages.length;
   sheet.hidden=true;mark.hidden=true;$('pageStatus').textContent=`Loading page ${page}…`;sizePage();
   try{let url=v.cache.get(page);if(!url){const r=await fetch(`/preview/${v.project}/page/${v.token}/${page}`,{method:'POST'});if(!r.ok)throw Error((await r.json()).error||'Cannot display page');const blob=await r.blob();if(job!==pageJob)return;
       url=URL.createObjectURL(blob);v.cache.set(page,url);if(v.cache.size>6){const first=v.cache.keys().next().value;URL.revokeObjectURL(v.cache.get(first));v.cache.delete(first);}}
